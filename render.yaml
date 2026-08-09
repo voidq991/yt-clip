@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: yt-clip
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /

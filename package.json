@@ -1,0 +1,19 @@
+{
+  "name": "sitweb",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@imgly/background-removal": "^1.7.0",
+    "@upscalerjs/esrgan-slim": "^1.0.0",
+    "heic2any": "^0.0.4",
+    "upscaler": "^1.0.0"
+  }
+}

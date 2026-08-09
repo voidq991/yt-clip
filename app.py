@@ -140,6 +140,7 @@ def _ydl_base() -> dict:
         "merge_output_format": "mp4",
         "outtmpl": str(DOWNLOAD_DIR / "%(id)s" / "%(id)s.%(ext)s"),
         "ffmpeg_location": str(Path(FFMPEG).parent),
+        "remote_components": ["ejs:github"],
     }
     if COOKIES_FILE.is_file():
         opts["cookiefile"] = str(COOKIES_FILE)

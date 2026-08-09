@@ -129,8 +129,11 @@ class ProcessReq(BaseModel):
     end: float | None = None
 
 
+COOKIES_FILE = BASE_DIR / "cookies.txt"
+
+
 def _ydl_base() -> dict:
-    return {
+    opts = {
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
@@ -138,6 +141,14 @@ def _ydl_base() -> dict:
         "outtmpl": str(DOWNLOAD_DIR / "%(id)s" / "%(id)s.%(ext)s"),
         "ffmpeg_location": str(Path(FFMPEG).parent),
     }
+    if COOKIES_FILE.is_file():
+        opts["cookiefile"] = str(COOKIES_FILE)
+    return opts
+
+
+def _is_bot_block(msg: str) -> bool:
+    m = (msg or "").lower()
+    return "sign in to confirm" in m or "not a bot" in m or "bot check" in m
 
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -169,10 +180,31 @@ def _format_catalog(info: dict) -> dict:
     return {"video": sorted(heights.values(), key=lambda x: -x["height"]), "audio": audio}
 
 
+CLIENT_FALLBACKS = [
+    {"youtube": {"player_client": ["android"]}},
+    {"youtube": {"player_client": ["tv", "web_embedded"]}},
+]
+
+
+def _extract_with_fallback(url: str, download: bool, opts: dict):
+    last = None
+    for client_opts in [None, *CLIENT_FALLBACKS]:
+        try:
+            merged = {**opts}
+            if client_opts:
+                merged["extractor_args"] = client_opts
+            return _extract(url, download, merged)
+        except Exception as exc:
+            last = exc
+            if not _is_bot_block(_clean(str(exc))):
+                raise
+    raise last
+
+
 @app.post("/api/info")
 def api_info(req: InfoReq):
     try:
-        info = _extract(req.url, download=False, opts={"format": "best"})
+        info = _extract_with_fallback(req.url, download=False, opts={"format": "best"})
     except Exception as exc:
         log.error("info failed: %s", exc)
         raise HTTPException(status_code=400, detail=f"تعذر قراءة الفيديو: {_clean(str(exc))}")
@@ -208,6 +240,23 @@ def _progress_hook(tid: str, phase: str):
     return hook
 
 
+def _ydl_download(base: dict, dl_opts: dict, url: str) -> None:
+    last = None
+    for client_opts in [None, *CLIENT_FALLBACKS]:
+        try:
+            merged = {**dl_opts}
+            if client_opts:
+                merged["extractor_args"] = client_opts
+            with yt_dlp.YoutubeDL({**base, **merged}) as ydl:
+                ydl.download([url])
+            return
+        except Exception as exc:
+            last = exc
+            if not _is_bot_block(_clean(str(exc))):
+                raise
+    raise last
+
+
 def run_task(tid: str, url: str, fmt: str, quality: int | None, start: float | None, end: float | None) -> None:
     store.update(tid, status="running", phase="downloading")
     workdir = DOWNLOAD_DIR / tid
@@ -239,17 +288,14 @@ def run_task(tid: str, url: str, fmt: str, quality: int | None, start: float | N
         if use_sections:
             dl_opts["download_ranges"] = lambda info_dict, ydl: [{"start_time": start, "end_time": end}]
             try:
-                with yt_dlp.YoutubeDL({**base, **dl_opts}) as ydl:
-                    ydl.download([url])
+                _ydl_download(base, dl_opts, url)
                 sections_ok = True
             except Exception:
                 log.warning("task %s: download_ranges failed, falling back to full download", tid)
                 dl_opts.pop("download_ranges", None)
-                with yt_dlp.YoutubeDL({**base, **dl_opts}) as ydl:
-                    ydl.download([url])
+                _ydl_download(base, dl_opts, url)
         else:
-            with yt_dlp.YoutubeDL({**base, **dl_opts}) as ydl:
-                ydl.download([url])
+            _ydl_download(base, dl_opts, url)
 
         produced = None
         for f in workdir.iterdir():
@@ -259,7 +305,7 @@ def run_task(tid: str, url: str, fmt: str, quality: int | None, start: float | N
         if produced is None:
             raise RuntimeError("لم يتم إنتاج ملف")
 
-        info = _extract(url, download=False, opts={"format": "best"})
+        info = _extract_with_fallback(url, download=False, opts={"format": "best"})
         base_name = safe_name(info.get("title") or tid)
 
         if fmt == "mp3":

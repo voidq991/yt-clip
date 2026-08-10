@@ -365,7 +365,8 @@ def api_potcheck(client: str | None = None, mode: str = "plain", use_cookies: in
         f"https://www.youtube.com/watch?v={video}",
     ]
     if use_cookies and COOKIES_FILE.is_file():
-        cmd[6:6] = ["--cookies", str(COOKIES_FILE)]
+        cmd.insert(7, "--cookies")
+        cmd.insert(8, str(COOKIES_FILE))
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=150)
     except Exception as exc:

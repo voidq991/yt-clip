@@ -239,7 +239,7 @@ def api_debug(req: DebugReq):
     if req.client:
         opts["extractor_args"] = {"youtube": {"player_client": [req.client]}}
     try:
-        info = _extract(req.url, download=False, opts)
+        info = _extract(req.url, False, opts)
         q = _format_catalog(info)
         return {
             "ok": True,

@@ -136,6 +136,7 @@ class ProcessReq(BaseModel):
 COOKIES_FILE = BASE_DIR / "cookies.txt"
 COOKIES_URL = "https://raw.githubusercontent.com/laminieyt54-afk/yt-clip/main/cookies.txt"
 COOKIES_API = "https://api.github.com/repos/laminieyt54-afk/yt-clip/contents/cookies.txt?ref=main"
+COOKIES_JSDELIVR = "https://cdn.jsdelivr.net/gh/laminieyt54-afk/yt-clip@f4ec28a329af22424d9051046f83d9c1b7b77edd/cookies.txt"
 COOKIES_BLOB_SHA = "3cf1c75e5f2e53e879a29049f7ae803a79a19050"
 COOKIES_BLOB_API = f"https://api.github.com/repos/laminieyt54-afk/yt-clip/git/blobs/{COOKIES_BLOB_SHA}"
 _cookies_lock = threading.Lock()
@@ -144,9 +145,18 @@ _cookies_fetched_at = None
 _cookies_source = None
 
 
+def _has_account_cookies(data: bytes) -> bool:
+    for line in data.split(b"\n"):
+        parts = line.split(b"\t")
+        if len(parts) >= 6 and parts[0] and not parts[0].startswith(b"#") and parts[5] in (b"SID", b"HSID"):
+            return True
+    return False
+
+
 def _fetch_cookies_data() -> bytes | None:
     nonce = uuid.uuid4().hex[:12]
     sources = [
+        ("jsdelivr", COOKIES_JSDELIVR, {"User-Agent": "yt-clip/1.0"}),
         ("blob", COOKIES_BLOB_API, {"Accept": "application/vnd.github+json", "User-Agent": "yt-clip/1.0"}),
         ("api", f"{COOKIES_API}&v={nonce}", {"Accept": "application/vnd.github.raw", "User-Agent": "yt-clip/1.0"}),
         ("raw", f"{COOKIES_URL}?v={nonce}", {"User-Agent": "yt-clip/1.0"}),
@@ -158,7 +168,7 @@ def _fetch_cookies_data() -> bytes | None:
             if name == "blob":
                 payload = json.loads(data)
                 data = base64.b64decode(payload["content"].replace("\n", ""))
-            if data.startswith(b"# Netscape") and (b"\tSID\t" in data or b"\tHSID\t" in data):
+            if data.startswith(b"# Netscape") and _has_account_cookies(data):
                 return data
             log.warning("cookies source %s returned invalid set (%d bytes)", name, len(data))
         except Exception as exc:

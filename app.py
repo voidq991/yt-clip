@@ -334,47 +334,60 @@ def api_fetchcheck(req: FetchReq):
 
 
 @app.get("/api/potcheck")
-def api_potcheck(client: str | None = None):
+def api_potcheck(client: str | None = None, mode: str = "plain", use_cookies: int = 1, video: str = "ZublqaW3R8Y"):
     client = client or "web_safari"
-    results: dict = {"client": client}
+    results: dict = {"client": client, "mode": mode, "use_cookies": bool(use_cookies)}
+    token = None
     try:
-        body = json.dumps({"context": "web", "content_binding": "ZublqaW3R8Y"}).encode("utf-8")
+        payload: dict = {"content_binding": video}
+        if mode in ("noinnertube",):
+            payload["disable_innertube"] = True
+        body = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
             "http://127.0.0.1:4416/get_pot", data=body,
             headers={"Content-Type": "application/json"}, method="POST",
         )
         with urllib.request.urlopen(req, timeout=60) as resp:
-            results["pot_direct"] = resp.read().decode("utf-8", errors="replace")[:200]
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        token = data.get("poToken")
+        results["pot_direct"] = "ok" if token else "no token"
     except Exception as exc:
         results["pot_direct"] = f"error: {exc}"
+    args = [f"youtube:player_client={client}"]
+    if token:
+        args.append(f"youtube:po_token={client}.gvs+{token}")
+    if mode in ("noinnertube",):
+        args.append("youtubepot-bgutilhttp:disable_innertube=1")
     cmd = [
         sys.executable, "-m", "yt_dlp", "-v", "--skip-download",
         "-o", "NUL" if os.name == "nt" else "/dev/null",
-        "--extractor-args", f"youtube:player_client={client}",
-        "https://www.youtube.com/watch?v=ZublqaW3R8Y",
+        "--extractor-args", ";".join(args),
+        f"https://www.youtube.com/watch?v={video}",
     ]
+    if use_cookies and COOKIES_FILE.is_file():
+        cmd[6:6] = ["--cookies", str(COOKIES_FILE)]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=150)
     except Exception as exc:
         return {**results, "ok": False, "error": f"run failed: {exc}"}
     out = r.stdout + r.stderr
     lines = [
         line for line in out.splitlines()
         if any(p in line for p in (
-            "PO Token Providers", "Generating a", "Sign in to confirm",
-            "player client", "client=", "ERROR",
+            "PO Token Providers", "Generating a", "Retrieved a", "from config",
+            "Sign in to confirm", "Missing required", "ERROR",
         ))
     ]
     results["returncode"] = r.returncode
     results["lines"] = lines[-30:]
-    results["ok"] = "Sign in to confirm" not in out and "Generating a" in out
+    results["ok"] = "Sign in to confirm" not in out and "ERROR" not in out
     return results
 
 
 @app.get("/api/diag")
 def api_diag():
     info = {}
-    info["build"] = "v12-pot"
+    info["build"] = "v13-pot"
     info["cookies_exists"] = COOKIES_FILE.is_file()
     info["cookies_bytes"] = COOKIES_FILE.stat().st_size if COOKIES_FILE.is_file() else None
     info["cookies_sha"] = (

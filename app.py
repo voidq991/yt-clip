@@ -134,31 +134,47 @@ class ProcessReq(BaseModel):
 
 COOKIES_FILE = BASE_DIR / "cookies.txt"
 COOKIES_URL = "https://raw.githubusercontent.com/laminieyt54-afk/yt-clip/main/cookies.txt"
+COOKIES_API = "https://api.github.com/repos/laminieyt54-afk/yt-clip/contents/cookies.txt?ref=main"
 _cookies_lock = threading.Lock()
 _cookies_last_fetch = 0.0
 _cookies_fetched_at = None
+_cookies_source = None
+
+
+def _fetch_cookies_data() -> bytes | None:
+    sources = [
+        (COOKIES_API, {"Accept": "application/vnd.github.raw", "User-Agent": "yt-clip/1.0"}),
+        (COOKIES_URL, {"User-Agent": "yt-clip/1.0"}),
+    ]
+    for url, headers in sources:
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            data = urllib.request.urlopen(req, timeout=25).read()
+            if data.startswith(b"# Netscape") and (b"\tSID\t" in data or b"\tHSID\t" in data):
+                return data
+            log.warning("cookies source %s returned invalid set (%d bytes)", url, len(data))
+        except Exception as exc:
+            log.warning("cookies source %s failed: %s", url, exc)
+    return None
 
 
 def _refresh_cookies() -> None:
-    global _cookies_last_fetch, _cookies_fetched_at
+    global _cookies_last_fetch, _cookies_fetched_at, _cookies_source
     now = time.time()
     with _cookies_lock:
         if now - _cookies_last_fetch < 60:
             return
         try:
-            req = urllib.request.Request(COOKIES_URL, headers={"User-Agent": "yt-clip/1.0"})
-            data = urllib.request.urlopen(req, timeout=20).read()
-            if data.startswith(b"# Netscape"):
+            data = _fetch_cookies_data()
+            if data:
                 COOKIES_FILE.write_bytes(data)
-                _cookies_last_fetch = now
                 _cookies_fetched_at = datetime.datetime.now().isoformat(timespec="seconds")
-                log.info("cookies refreshed from GitHub (%d bytes)", len(data))
+                _cookies_source = "github"
+                log.info("cookies refreshed (%d bytes)", len(data))
             else:
-                _cookies_last_fetch = now
-                log.warning("cookies from GitHub invalid: %r", data[:50])
-        except Exception as exc:
+                log.warning("no valid cookies source available")
+        finally:
             _cookies_last_fetch = now
-            log.warning("cookies refresh failed: %s", exc)
 
 
 def _ydl_base() -> dict:
@@ -258,6 +274,10 @@ def api_diag():
         info["cookies_count"] = len(names)
         info["cookies_names"] = names
     info["cookies_fetched_at"] = _cookies_fetched_at
+    info["cookies_source"] = _cookies_source
+    info["has_account_cookies"] = COOKIES_FILE.is_file() and (
+        b"\tSID\t" in COOKIES_FILE.read_bytes() or b"\tHSID\t" in COOKIES_FILE.read_bytes()
+    )
     try:
         r = subprocess.run(["deno", "--version"], capture_output=True, text=True, timeout=15)
         info["deno"] = r.stdout.splitlines()[0] if r.returncode == 0 else r.stderr[:120]

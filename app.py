@@ -7,6 +7,8 @@ import re
 import shutil
 import subprocess
 import threading
+import time
+import urllib.request
 import uuid
 from pathlib import Path
 
@@ -131,6 +133,32 @@ class ProcessReq(BaseModel):
 
 
 COOKIES_FILE = BASE_DIR / "cookies.txt"
+COOKIES_URL = "https://raw.githubusercontent.com/laminieyt54-afk/yt-clip/main/cookies.txt"
+_cookies_lock = threading.Lock()
+_cookies_last_fetch = 0.0
+_cookies_fetched_at = None
+
+
+def _refresh_cookies() -> None:
+    global _cookies_last_fetch, _cookies_fetched_at
+    now = time.time()
+    with _cookies_lock:
+        if now - _cookies_last_fetch < 60:
+            return
+        try:
+            req = urllib.request.Request(COOKIES_URL, headers={"User-Agent": "yt-clip/1.0"})
+            data = urllib.request.urlopen(req, timeout=20).read()
+            if data.startswith(b"# Netscape"):
+                COOKIES_FILE.write_bytes(data)
+                _cookies_last_fetch = now
+                _cookies_fetched_at = datetime.datetime.now().isoformat(timespec="seconds")
+                log.info("cookies refreshed from GitHub (%d bytes)", len(data))
+            else:
+                _cookies_last_fetch = now
+                log.warning("cookies from GitHub invalid: %r", data[:50])
+        except Exception as exc:
+            _cookies_last_fetch = now
+            log.warning("cookies refresh failed: %s", exc)
 
 
 def _ydl_base() -> dict:
@@ -161,6 +189,7 @@ def _clean(msg: str) -> str:
 
 
 def _extract(url: str, download: bool, opts: dict):
+    _refresh_cookies()
     with yt_dlp.YoutubeDL({**_ydl_base(), **opts}) as ydl:
         return ydl.extract_info(url, download=download)
 
@@ -228,6 +257,7 @@ def api_diag():
                 names.append(parts[5])
         info["cookies_count"] = len(names)
         info["cookies_names"] = names
+    info["cookies_fetched_at"] = _cookies_fetched_at
     try:
         r = subprocess.run(["deno", "--version"], capture_output=True, text=True, timeout=15)
         info["deno"] = r.stdout.splitlines()[0] if r.returncode == 0 else r.stderr[:120]
@@ -299,6 +329,7 @@ def _progress_hook(tid: str, phase: str):
 
 
 def _ydl_download(base: dict, dl_opts: dict, url: str) -> None:
+    _refresh_cookies()
     last = None
     for client_opts in [None, *CLIENT_FALLBACKS]:
         try:

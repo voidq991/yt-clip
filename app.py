@@ -142,9 +142,10 @@ _cookies_source = None
 
 
 def _fetch_cookies_data() -> bytes | None:
+    nonce = uuid.uuid4().hex[:12]
     sources = [
-        (COOKIES_API, {"Accept": "application/vnd.github.raw", "User-Agent": "yt-clip/1.0"}),
-        (COOKIES_URL, {"User-Agent": "yt-clip/1.0"}),
+        (f"{COOKIES_API}&v={nonce}", {"Accept": "application/vnd.github.raw", "User-Agent": "yt-clip/1.0"}),
+        (f"{COOKIES_URL}?v={nonce}", {"User-Agent": "yt-clip/1.0"}),
     ]
     for url, headers in sources:
         try:
@@ -254,6 +255,30 @@ def _extract_with_fallback(url: str, download: bool, opts: dict):
 class DebugReq(BaseModel):
     url: str
     client: str | None = None
+
+
+class FetchReq(BaseModel):
+    url: str
+
+
+@app.post("/api/fetchcheck")
+def api_fetchcheck(req: FetchReq):
+    try:
+        r = urllib.request.urlopen(
+            urllib.request.Request(req.url, headers={"User-Agent": "yt-clip/1.0"}),
+            timeout=25,
+        )
+        data = r.read()
+        head = data[:120].decode("utf-8", errors="replace")
+        return {
+            "url": req.url,
+            "bytes": len(data),
+            "head": head,
+            "has_sid": b"\tSID\t" in data,
+            "has_hsid": b"\tHSID\t" in data,
+        }
+    except Exception as exc:
+        return {"url": req.url, "error": str(exc)}
 
 
 @app.get("/api/diag")

@@ -1,4 +1,5 @@
 import datetime
+import base64
 import hashlib
 import json
 import logging
@@ -135,6 +136,8 @@ class ProcessReq(BaseModel):
 COOKIES_FILE = BASE_DIR / "cookies.txt"
 COOKIES_URL = "https://raw.githubusercontent.com/laminieyt54-afk/yt-clip/main/cookies.txt"
 COOKIES_API = "https://api.github.com/repos/laminieyt54-afk/yt-clip/contents/cookies.txt?ref=main"
+COOKIES_BLOB_SHA = "3cf1c75e5f2e53e879a29049f7ae803a79a19050"
+COOKIES_BLOB_API = f"https://api.github.com/repos/laminieyt54-afk/yt-clip/git/blobs/{COOKIES_BLOB_SHA}"
 _cookies_lock = threading.Lock()
 _cookies_last_fetch = 0.0
 _cookies_fetched_at = None
@@ -144,18 +147,22 @@ _cookies_source = None
 def _fetch_cookies_data() -> bytes | None:
     nonce = uuid.uuid4().hex[:12]
     sources = [
-        (f"{COOKIES_API}&v={nonce}", {"Accept": "application/vnd.github.raw", "User-Agent": "yt-clip/1.0"}),
-        (f"{COOKIES_URL}?v={nonce}", {"User-Agent": "yt-clip/1.0"}),
+        ("blob", COOKIES_BLOB_API, {"Accept": "application/vnd.github+json", "User-Agent": "yt-clip/1.0"}),
+        ("api", f"{COOKIES_API}&v={nonce}", {"Accept": "application/vnd.github.raw", "User-Agent": "yt-clip/1.0"}),
+        ("raw", f"{COOKIES_URL}?v={nonce}", {"User-Agent": "yt-clip/1.0"}),
     ]
-    for url, headers in sources:
+    for name, url, headers in sources:
         try:
             req = urllib.request.Request(url, headers=headers)
             data = urllib.request.urlopen(req, timeout=25).read()
+            if name == "blob":
+                payload = json.loads(data)
+                data = base64.b64decode(payload["content"].replace("\n", ""))
             if data.startswith(b"# Netscape") and (b"\tSID\t" in data or b"\tHSID\t" in data):
                 return data
-            log.warning("cookies source %s returned invalid set (%d bytes)", url, len(data))
+            log.warning("cookies source %s returned invalid set (%d bytes)", name, len(data))
         except Exception as exc:
-            log.warning("cookies source %s failed: %s", url, exc)
+            log.warning("cookies source %s failed: %s", name, exc)
     return None
 
 
@@ -300,6 +307,7 @@ def api_diag():
         info["cookies_names"] = names
     info["cookies_fetched_at"] = _cookies_fetched_at
     info["cookies_source"] = _cookies_source
+    info["cookies_blob_sha"] = COOKIES_BLOB_SHA
     info["has_account_cookies"] = COOKIES_FILE.is_file() and (
         b"\tSID\t" in COOKIES_FILE.read_bytes() or b"\tHSID\t" in COOKIES_FILE.read_bytes()
     )

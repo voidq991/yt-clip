@@ -220,6 +220,14 @@ def api_diag():
         hashlib.sha256(COOKIES_FILE.read_bytes()).hexdigest()[:16]
         if COOKIES_FILE.is_file() else None
     )
+    if COOKIES_FILE.is_file():
+        names = []
+        for line in COOKIES_FILE.read_text(encoding="utf-8", errors="ignore").splitlines():
+            parts = line.split("\t")
+            if len(parts) >= 6 and parts[0].strip() and not parts[0].startswith("#"):
+                names.append(parts[5])
+        info["cookies_count"] = len(names)
+        info["cookies_names"] = names
     try:
         r = subprocess.run(["deno", "--version"], capture_output=True, text=True, timeout=15)
         info["deno"] = r.stdout.splitlines()[0] if r.returncode == 0 else r.stderr[:120]

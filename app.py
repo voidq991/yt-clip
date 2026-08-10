@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
@@ -298,9 +299,38 @@ def api_fetchcheck(req: FetchReq):
         return {"url": req.url, "error": str(exc)}
 
 
+@app.get("/api/potcheck")
+def api_potcheck():
+    try:
+        r = subprocess.run(
+            [sys.executable, "-m", "yt_dlp", "-v", "--skip-download",
+             "-o", "NUL" if os.name == "nt" else "/dev/null",
+             "https://www.youtube.com/watch?v=ZublqaW3R8Y"],
+            capture_output=True, text=True, timeout=90,
+        )
+    except Exception as exc:
+        return {"ok": False, "error": f"run failed: {exc}"}
+    out = r.stdout + r.stderr
+    lines = [
+        line for line in out.splitlines()
+        if any(p in line for p in ("PO Token Providers", "Generating a", "Sign in to confirm"))
+    ]
+    ok = "Sign in to confirm" not in out and ("Generating a" in out or "Generating" in out)
+    return {
+        "ok": ok,
+        "returncode": r.returncode,
+        "tail": lines[-15:],
+        "title": next(
+            (line for line in out.splitlines() if "[info]" in line),
+            None,
+        ),
+    }
+
+
 @app.get("/api/diag")
 def api_diag():
     info = {}
+    info["build"] = "v10-pot"
     info["cookies_exists"] = COOKIES_FILE.is_file()
     info["cookies_bytes"] = COOKIES_FILE.stat().st_size if COOKIES_FILE.is_file() else None
     info["cookies_sha"] = (
@@ -331,6 +361,15 @@ def api_diag():
         info["ytdlp"] = __version__
     except Exception:
         info["ytdlp"] = "?"
+    info["pot_bin"] = shutil.which("bgutil-pot")
+    try:
+        r = urllib.request.urlopen("http://127.0.0.1:4416/ping", timeout=5)
+        info["pot_ping"] = r.read().decode("utf-8", errors="replace")
+    except Exception as exc:
+        info["pot_ping"] = f"err: {exc}"
+    info["pot_plugin"] = Path(
+        "/usr/local/lib/python3.12/site-packages/yt_dlp_plugins/extractor/getpot_bgutil_http.py"
+    ).is_file()
     return info
 
 

@@ -1,4 +1,5 @@
 import datetime
+import hashlib
 import json
 import logging
 import os
@@ -184,6 +185,9 @@ def _format_catalog(info: dict) -> dict:
 CLIENT_FALLBACKS = [
     {"youtube": {"player_client": ["android"]}},
     {"youtube": {"player_client": ["tv", "web_embedded"]}},
+    {"youtube": {"player_client": ["web_safari"]}},
+    {"youtube": {"player_client": ["ios"]}},
+    {"youtube": {"player_client": ["tv_embedded", "mweb"]}},
 ]
 
 
@@ -200,6 +204,51 @@ def _extract_with_fallback(url: str, download: bool, opts: dict):
             if not _is_bot_block(_clean(str(exc))):
                 raise
     raise last
+
+
+class DebugReq(BaseModel):
+    url: str
+    client: str | None = None
+
+
+@app.get("/api/diag")
+def api_diag():
+    info = {}
+    info["cookies_exists"] = COOKIES_FILE.is_file()
+    info["cookies_bytes"] = COOKIES_FILE.stat().st_size if COOKIES_FILE.is_file() else None
+    info["cookies_sha"] = (
+        hashlib.sha256(COOKIES_FILE.read_bytes()).hexdigest()[:16]
+        if COOKIES_FILE.is_file() else None
+    )
+    try:
+        r = subprocess.run(["deno", "--version"], capture_output=True, text=True, timeout=15)
+        info["deno"] = r.stdout.splitlines()[0] if r.returncode == 0 else r.stderr[:120]
+    except Exception as exc:
+        info["deno"] = f"err: {exc}"
+    try:
+        from yt_dlp.version import __version__
+        info["ytdlp"] = __version__
+    except Exception:
+        info["ytdlp"] = "?"
+    return info
+
+
+@app.post("/api/debug")
+def api_debug(req: DebugReq):
+    opts = {"format": "best"}
+    if req.client:
+        opts["extractor_args"] = {"youtube": {"player_client": [req.client]}}
+    try:
+        info = _extract(req.url, download=False, opts)
+        q = _format_catalog(info)
+        return {
+            "ok": True,
+            "title": info.get("title"),
+            "heights": [x["height"] for x in q["video"]],
+            "audio": q["audio"],
+        }
+    except Exception as exc:
+        return {"ok": False, "error": _clean(str(exc))}
 
 
 @app.post("/api/info")

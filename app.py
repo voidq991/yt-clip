@@ -246,18 +246,52 @@ def _format_catalog(info: dict) -> dict:
     return {"video": sorted(heights.values(), key=lambda x: -x["height"]), "audio": audio}
 
 
-CLIENT_FALLBACKS = [
-    {"youtube": {"player_client": ["android"]}},
-    {"youtube": {"player_client": ["tv", "web_embedded"]}},
-    {"youtube": {"player_client": ["web_safari"]}},
-    {"youtube": {"player_client": ["ios"]}},
-    {"youtube": {"player_client": ["tv_embedded", "mweb"]}},
-]
+def _extract_video_id(url: str) -> str | None:
+    m = re.search(r"[?&]v=([\w-]{11})", url) or re.search(r"youtu\.be/([\w-]{11})", url)
+    if not m:
+        m = re.search(r"/(?:shorts|embed|live)/([\w-]{11})", url)
+    return m.group(1) if m else None
+
+
+def _generate_po_token(video_id: str) -> str | None:
+    try:
+        body = json.dumps({"content_binding": video_id}).encode("utf-8")
+        req = urllib.request.Request(
+            "http://127.0.0.1:4416/get_pot", data=body,
+            headers={"Content-Type": "application/json"}, method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        token = data.get("poToken")
+        if token:
+            log.info("POT generated for %s", video_id)
+        return token
+    except Exception as exc:
+        log.warning("POT generation failed: %s", exc)
+        return None
+
+
+def _client_fallbacks(url: str) -> list[dict | None]:
+    attempts: list[dict | None] = [None]
+    video_id = _extract_video_id(url)
+    token = _generate_po_token(video_id) if video_id else None
+    if token:
+        attempts.append({
+            "youtube": {"player_client": ["web_safari"], "po_token": [f"web_safari.gvs+{token}"]},
+        })
+    attempts.extend([
+        {"youtube": {"player_client": ["android"]}},
+        {"youtube": {"player_client": ["tv", "web_embedded"]}},
+        {"youtube": {"player_client": ["web_safari"]}},
+        {"youtube": {"player_client": ["ios"]}},
+        {"youtube": {"player_client": ["tv_embedded", "mweb"]}},
+    ])
+    return attempts
 
 
 def _extract_with_fallback(url: str, download: bool, opts: dict):
     last = None
-    for client_opts in [None, *CLIENT_FALLBACKS]:
+    for client_opts in _client_fallbacks(url):
         try:
             merged = {**opts}
             if client_opts:
@@ -340,7 +374,7 @@ def api_potcheck(client: str | None = None):
 @app.get("/api/diag")
 def api_diag():
     info = {}
-    info["build"] = "v11-pot"
+    info["build"] = "v12-pot"
     info["cookies_exists"] = COOKIES_FILE.is_file()
     info["cookies_bytes"] = COOKIES_FILE.stat().st_size if COOKIES_FILE.is_file() else None
     info["cookies_sha"] = (
@@ -443,7 +477,7 @@ def _progress_hook(tid: str, phase: str):
 def _ydl_download(base: dict, dl_opts: dict, url: str) -> None:
     _refresh_cookies()
     last = None
-    for client_opts in [None, *CLIENT_FALLBACKS]:
+    for client_opts in _client_fallbacks(url):
         try:
             merged = {**dl_opts}
             if client_opts:

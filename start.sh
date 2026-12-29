@@ -17,40 +17,28 @@ if [ "$ready" != "1" ]; then
   cat /tmp/bgutil-pot.log >&2 || true
 fi
 
-# Cloudflare WARP userspace tunnel (SOCKS5 on 127.0.0.1:1086) used for YouTube
-# when the host's datacenter IP is blocked by YouTube. Skipped if YT_PROXY is set.
-if [ -z "$YT_PROXY" ] && [ "$DISABLE_WARP" != "1" ]; then
-  mkdir -p /tmp/warp-cache
-  warp_ok=0
-  : >/tmp/warp.log
-  for mode in "default" "scan"; do
-    if [ "$mode" = "scan" ]; then
-      warp-plus --bind 127.0.0.1:1086 --cache-dir /tmp/warp-cache --scan --rtt 1s >>/tmp/warp.log 2>&1 &
-    else
-      warp-plus --bind 127.0.0.1:1086 --cache-dir /tmp/warp-cache >>/tmp/warp.log 2>&1 &
-    fi
-    WARP_PID=$!
-    tries=12
-    if [ "$mode" = "scan" ]; then tries=22; fi
-    i=0
-    while [ "$i" -lt "$tries" ]; do
-      if curl -fsS --max-time 3 --socks5-hostname 127.0.0.1:1086 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null | grep -q '^warp=on'; then
-        warp_ok=1
-        break
-      fi
-      sleep 1
-      i=$((i + 1))
-    done
-    if [ "$warp_ok" = "1" ]; then
-      echo "WARP: tunnel ready ($mode)"
+# Local SOCKS5 proxy (127.0.0.1:1086) used for YouTube when the host's datacenter
+# IP is blocked by YouTube. Skipped if YT_PROXY is set. Currently backed by Tor.
+if [ -z "$YT_PROXY" ] && [ "$DISABLE_LOCAL_PROXY" != "1" ] && [ "$DISABLE_WARP" != "1" ]; then
+  mkdir -p /tmp/tor-data
+  tor --SocksPort 1086 --DataDirectory /tmp/tor-data --Log "notice stdout" >/tmp/tor.log 2>&1 &
+  TOR_PID=$!
+  tor_ok=0
+  i=0
+  while [ "$i" -lt 40 ]; do
+    if curl -fsS --max-time 4 --socks5-hostname 127.0.0.1:1086 https://check.torproject.org/api/ip 2>/dev/null | grep -q '"IsTor":true'; then
+      tor_ok=1
       break
     fi
-    kill "$WARP_PID" 2>/dev/null || true
-    wait "$WARP_PID" 2>/dev/null || true
+    sleep 1
+    i=$((i + 1))
   done
-  if [ "$warp_ok" != "1" ]; then
-    echo "WARP: not available (YouTube will use the direct connection)"
-    tail -n 6 /tmp/warp.log 2>/dev/null || true
+  if [ "$tor_ok" = "1" ]; then
+    echo "TOR: tunnel ready"
+  else
+    echo "TOR: not available (YouTube will use the direct connection)"
+    kill "$TOR_PID" 2>/dev/null || true
+    tail -n 6 /tmp/tor.log 2>/dev/null || true
   fi
 fi
 

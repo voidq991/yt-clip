@@ -248,6 +248,18 @@ def _is_bot_block(msg: str) -> bool:
     return "sign in to confirm" in m or "not a bot" in m or "bot check" in m
 
 
+def _is_retryable(msg: str) -> bool:
+    """Errors that may be specific to one YouTube player client; try the next client."""
+    m = (msg or "").lower()
+    return (
+        _is_bot_block(m)
+        or "failed to extract any player response" in m
+        or "no video formats found" in m
+        or "unable to extract" in m
+        or "requested format is not available" in m
+    )
+
+
 def _friendly_error(exc: Exception) -> str:
     msg = _clean(str(exc))
     msg = re.sub(r"^ERROR:\s*", "", msg)
@@ -327,7 +339,7 @@ def _extract_with_fallback(url: str, download: bool, opts: dict):
             last = exc
             short = _clean(str(exc)).splitlines()[0][:160] if _clean(str(exc)) else type(exc).__name__
             log.warning("extract attempt failed (%s): %s", client_opts, short)
-            if not _is_bot_block(_clean(str(exc))):
+            if not _is_retryable(_clean(str(exc))):
                 raise
     raise last if last else RuntimeError("تعذر جلب الفيديو")
 
@@ -344,7 +356,8 @@ def _ydl_download(base: dict, dl_opts: dict, url: str) -> None:
             return
         except Exception as exc:
             last = exc
-            if not _is_bot_block(_clean(str(exc))):
+            log.warning("download attempt failed (%s): %s", client_opts, _clean(str(exc))[:160])
+            if not _is_retryable(_clean(str(exc))):
                 raise
     raise last if last else RuntimeError("تعذر تحميل الفيديو")
 

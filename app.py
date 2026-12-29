@@ -265,6 +265,9 @@ def _ydl_base() -> dict:
         opts["ffmpeg_location"] = str(Path(ffmpeg).parent)
     if COOKIES_FILE:
         opts["cookiefile"] = COOKIES_FILE
+    proxy = (os.environ.get("YT_PROXY") or "").strip()
+    if proxy:
+        opts["proxy"] = proxy
     return opts
 
 
@@ -307,7 +310,7 @@ def _friendly_error(exc: Exception) -> str:
     if "no video found" in lower or "no media found" in lower:
         return "لم يتم العثور على فيديو في هذا الرابط (قد يكون خاصاً أو محذوفاً أو يتطلب تسجيل الدخول)."
     if "failed to extract any player response" in lower:
-        return "الفيديو غير متاح (ربما محذوف أو خاص أو الرابط غير صحيح). جرّب رابط فيديو آخر."
+        return "تعذر جلب الفيديو من يوتيوب حالياً. قد يكون الفيديو محذوفاً أو خاصاً، أو أن يوتيوب رفض الطلب من السيرفر. جرّب رابطاً آخر أو أعد المحاولة بعد قليل."
     if "unavailable" in lower or "removed" in lower or "does not exist" in lower or "not found" in lower or "404" in lower:
         return "الفيديو غير متاح (ربما محذوف أو خاص)."
     if "login required" in lower or "sign in" in lower or "logged-in" in lower or "cookies" in lower or "login" in lower:
@@ -354,8 +357,7 @@ def _attempt_plan(url: str) -> list[tuple[dict | None, bool]]:
         ))
     if COOKIES_FILE:
         log.info("all cookie-based YouTube attempts failed for %s, retrying anonymously", video_id)
-    for client in ("visionos", "android_vr", "ios_producer", "tv", "web_safari", "ios",
-                   "web_embedded", "mweb", "android"):
+    for client in ("visionos", "android_vr", "tv", "web_safari", "ios", "mweb"):
         attempts.append(({"youtube": {"player_client": [client]}}, False))
     return attempts
 

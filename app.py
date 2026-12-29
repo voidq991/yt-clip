@@ -230,6 +230,9 @@ def _generate_po_token(video_id: str) -> str | None:
         return None
 
 
+_attempt_state = threading.local()
+
+
 class _YdlLogger:
     """Routes yt-dlp warnings/debug details into the app log to diagnose failures."""
 
@@ -243,7 +246,11 @@ class _YdlLogger:
                 log.info("yt-dlp debug: %s", text[:300])
 
     def warning(self, msg: str) -> None:
-        log.warning("yt-dlp: %s", str(msg)[:300])
+        text = str(msg)
+        low = text.lower()
+        if "too many requests" in low or "429" in low or "403: forbidden" in low:
+            _attempt_state.ip_blocked = True
+        log.warning("yt-dlp: %s", text[:300])
 
     def error(self, msg: str) -> None:
         # Errors are already logged by the callers with full context.
@@ -374,10 +381,12 @@ def _extract_with_fallback(url: str, download: bool, opts: dict):
             merged = {**opts}
             if client_opts:
                 merged["extractor_args"] = client_opts
-            if _is_youtube_url(url):
+            youtube = _is_youtube_url(url)
+            if youtube:
                 merged.setdefault("extractor_retries", 0)
             if not use_cookies:
                 merged["cookiefile"] = None
+            _attempt_state.ip_blocked = False
             return _extract(url, download, merged)
         except Exception as exc:
             last = exc
@@ -385,6 +394,9 @@ def _extract_with_fallback(url: str, download: bool, opts: dict):
             log.warning("extract attempt failed (%s, cookies=%s): %s", client_opts, use_cookies, short)
             if not _is_retryable(_clean(str(exc))):
                 raise
+            if youtube and getattr(_attempt_state, "ip_blocked", False):
+                log.warning("YouTube is blocking this server IP (HTTP 429/403); stopping further direct attempts")
+                break
     raise last if last else RuntimeError("تعذر جلب الفيديو")
 
 
@@ -395,10 +407,12 @@ def _ydl_download(base: dict, dl_opts: dict, url: str) -> None:
             merged = {**dl_opts}
             if client_opts:
                 merged["extractor_args"] = client_opts
-            if _is_youtube_url(url):
+            youtube = _is_youtube_url(url)
+            if youtube:
                 merged.setdefault("extractor_retries", 0)
             if not use_cookies:
                 merged["cookiefile"] = None
+            _attempt_state.ip_blocked = False
             with yt_dlp.YoutubeDL({**base, **merged}) as ydl:
                 ydl.download([url])
             return
@@ -407,6 +421,9 @@ def _ydl_download(base: dict, dl_opts: dict, url: str) -> None:
             log.warning("download attempt failed (%s, cookies=%s): %s", client_opts, use_cookies, _clean(str(exc))[:160])
             if not _is_retryable(_clean(str(exc))):
                 raise
+            if youtube and getattr(_attempt_state, "ip_blocked", False):
+                log.warning("YouTube is blocking this server IP (HTTP 429/403); stopping further direct attempts")
+                break
     raise last if last else RuntimeError("تعذر تحميل الفيديو")
 
 

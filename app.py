@@ -174,6 +174,17 @@ if COOKIES_FILE:
 else:
     log.info("cookies: none (running without account cookies)")
 
+try:
+    _deno_path = shutil.which("deno")
+    _deno_ver = ""
+    if _deno_path:
+        _deno_ver = subprocess.run([_deno_path, "--version"], capture_output=True, text=True,
+                                   timeout=10).stdout.splitlines()[0]
+    log.info("yt-dlp %s; deno=%s (%s)", getattr(yt_dlp.version, "__version__", "?"),
+             _deno_path or "NOT FOUND", _deno_ver or "n/a")
+except Exception as _exc:  # diagnostics must never prevent startup
+    log.warning("runtime diagnostics failed: %s", _exc)
+
 
 # ------------------------------------------------------------- yt-dlp glue ---
 
@@ -219,14 +230,35 @@ def _generate_po_token(video_id: str) -> str | None:
         return None
 
 
+class _YdlLogger:
+    """Routes yt-dlp warnings/debug details into the app log to diagnose failures."""
+
+    DEBUG_KEYS = ("jsc", "ejs", "challenge", "pot", "po token", "runtime", "player", "format", "error")
+
+    def debug(self, msg: str) -> None:
+        text = str(msg)
+        if text.startswith("[debug] "):
+            text = text[8:]
+            if any(k in text.lower() for k in self.DEBUG_KEYS):
+                log.info("yt-dlp debug: %s", text[:300])
+
+    def warning(self, msg: str) -> None:
+        log.warning("yt-dlp: %s", str(msg)[:300])
+
+    def error(self, msg: str) -> None:
+        # Errors are already logged by the callers with full context.
+        pass
+
+
 def _ydl_base() -> dict:
     opts: dict = {
         "quiet": True,
-        "no_warnings": True,
+        "no_warnings": False,
         "noplaylist": True,
         "merge_output_format": "mp4",
         "outtmpl": str(DOWNLOAD_DIR / "%(id)s" / "%(id)s.%(ext)s"),
         "remote_components": ["ejs:github"],
+        "logger": _YdlLogger(),
     }
     ffmpeg = _find_ffmpeg()
     if ffmpeg:

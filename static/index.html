@@ -1,307 +1,328 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" data-theme="dark">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>YT Clip — فيديو وصور</title>
-<meta name="description" content="حمّل واقصِ المقاطع من يوتيوب وإنستغرام وتيك توك وفيسبوك وغيرها (MP4/MP3)، وأزل خلفية الصور وحوّل صيغها وكبّرها في متصفحك مجاناً.">
-<meta name="theme-color" content="#0f1115">
-<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20rx='14'%20fill='%23e23b3b'/%3E%3Cpath%20d='M25%2019l22%2013-22%2013z'%20fill='%23fff'/%3E%3C/svg%3E">
-<style>
-  :root { --bg:#0f1115; --card:#171a21; --border:#262b36; --text:#e8eaf0; --muted:#9aa3b2; --accent:#e23b3b; --accent2:#2b8cff; --ok:#2fbf71; }
-  * { box-sizing:border-box; margin:0; padding:0; }
-  body { background:var(--bg); color:var(--text); font-family:"Segoe UI", Tahoma, Arial, sans-serif; min-height:100vh; }
-  a { color:inherit; text-decoration:none; }
-  nav { position:sticky; top:0; z-index:50; background:rgba(15,17,21,.92); backdrop-filter:blur(8px); border-bottom:1px solid var(--border); }
-  .nav-in { max-width:980px; margin:0 auto; padding:14px 16px; display:flex; align-items:center; gap:20px; }
-  .logo { font-size:20px; font-weight:700; white-space:nowrap; }
-  .logo span { color:var(--accent); }
-  .links { display:flex; align-items:center; gap:4px; flex:1; flex-wrap:wrap; }
-  .links a, .drop-btn { padding:8px 12px; border-radius:8px; font-size:14px; color:var(--muted); cursor:pointer; border:none; background:none; font-family:inherit; white-space:nowrap; }
-  .links a:hover, .drop-btn:hover { color:var(--text); background:var(--border); }
-  .drop { position:relative; }
-  .drop-menu { display:none; position:absolute; top:100%; right:0; background:var(--card); border:1px solid var(--border); border-radius:10px; min-width:190px; padding:6px; box-shadow:0 10px 30px rgba(0,0,0,.5); z-index:60; }
-  .drop.open .drop-menu { display:block; }
-  .drop-menu a { display:block; padding:9px 12px; border-radius:7px; font-size:13px; }
-  .drop-menu a:hover { background:var(--border); color:var(--text); }
-  .wrap { max-width:980px; margin:0 auto; padding:28px 16px 70px; }
-  .hero { text-align:center; padding:38px 0 30px; }
-  .hero h1 { font-size:34px; margin-bottom:8px; }
-  .hero h1 span { color:var(--accent); }
-  .hero p { color:var(--muted); max-width:560px; margin:0 auto; line-height:1.7; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:16px; margin-top:26px; }
-  .tool-card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:24px 18px; text-align:center; cursor:pointer; transition:.15s; }
-  .tool-card:hover { transform:translateY(-3px); border-color:var(--accent2); }
-  .tool-card .ic { width:52px; height:52px; margin:0 auto 14px; border-radius:14px; display:flex; align-items:center; justify-content:center; background:linear-gradient(135deg,#241a1a,#16202e); }
-  .tool-card h3 { font-size:16px; margin-bottom:5px; }
-  .tool-card p { color:var(--muted); font-size:13px; line-height:1.6; }
-  .section-title { font-size:22px; margin:26px 0 4px; display:flex; align-items:center; gap:10px; }
-  .back { color:var(--accent2); font-size:14px; cursor:pointer; }
-  .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:20px; margin-top:14px; }
-  .row { display:flex; gap:10px; }
-  input[type=url], input[type=text], input[type=email], textarea { background:var(--bg); border:1px solid var(--border); border-radius:10px; color:var(--text); padding:12px 14px; font-size:14px; width:100%; font-family:inherit; }
-  input:focus, textarea:focus { outline:none; border-color:var(--accent2); }
-  input[type=url] { direction:ltr; text-align:left; }
-  textarea { min-height:110px; resize:vertical; }
-  .btn { border:none; border-radius:10px; padding:12px 20px; font-size:14px; font-weight:600; cursor:pointer; color:#fff; transition:.15s; white-space:nowrap; font-family:inherit; }
-  .btn:disabled { opacity:.5; cursor:not-allowed; }
-  .btn-primary { background:var(--accent); }
-  .btn-primary:hover:not(:disabled) { background:#ff4d4d; }
-  .btn-sec { background:var(--accent2); }
-  .btn-sec:hover:not(:disabled) { background:#3f97ff; }
-  .btn-ghost { background:var(--border); color:var(--text); }
-  .btn-lg { padding:14px 28px; font-size:16px; }
-  .btn-sm { padding:8px 14px; font-size:13px; }
-  .btn-big { display:inline-block; background:var(--ok); color:#04210f; padding:18px 46px; font-size:22px; font-weight:800; border-radius:16px; box-shadow:0 10px 30px rgba(47,191,113,.45); border:none; cursor:pointer; }
-  .btn-big:hover { background:#3ee089; }
-  .done-box { text-align:center; padding:30px 0 8px; }
-  .done-title { font-size:38px; font-weight:800; color:var(--ok); margin-bottom:20px; letter-spacing:1px; }
-  .opt-choice { display:flex; gap:12px; margin-top:18px; flex-wrap:wrap; }
-  .opt-choice .btn { flex:1; min-width:200px; }
-  .hidden { display:none !important; }
-  .dropzone { border:2px dashed var(--border); border-radius:14px; padding:44px 20px; text-align:center; color:var(--muted); cursor:pointer; transition:.15s; margin-top:14px; }
-  .dropzone.drag { border-color:var(--accent2); background:#16202e; color:var(--text); }
-  .dropzone svg { width:40px; height:40px; margin-bottom:10px; opacity:.7; }
-  .dropzone small { display:block; margin-top:6px; font-size:12px; }
-  .preview-box { display:flex; gap:16px; margin-top:16px; align-items:flex-start; flex-wrap:wrap; }
-  .preview-box .pane { flex:1; min-width:200px; }
-  .preview-box .pane h4 { font-size:14px; color:var(--muted); margin-bottom:8px; font-weight:600; }
-  .preview-box img, .preview-box canvas { max-width:100%; border-radius:10px; background:repeating-conic-gradient(#222 0% 25%, #2a2a2a 0% 50%) 0 0/18px 18px; display:block; }
-  .opt-row { display:flex; gap:10px; margin-top:16px; flex-wrap:wrap; }
-  .opt { flex:1; min-width:110px; border:1px solid var(--border); border-radius:10px; padding:12px; text-align:center; cursor:pointer; transition:.15s; background:var(--bg); }
-  .opt small { display:block; color:var(--muted); margin-top:3px; font-size:12px; }
-  .opt.active { border-color:var(--accent); background:#2a1717; }
-  .opt.active small { color:var(--accent); }
-  .opt.disabled { opacity:.45; cursor:not-allowed; }
-  .bar { height:10px; background:var(--bg); border-radius:6px; overflow:hidden; margin-top:14px; }
-  .bar div { height:100%; width:0%; background:linear-gradient(90deg,var(--accent),var(--accent2)); transition:width .3s; }
-  .status { margin-top:10px; font-size:13px; color:var(--muted); min-height:18px; }
-  .err { color:var(--accent); font-size:14px; margin-top:12px; }
-  .ok { color:var(--ok); font-size:14px; margin-top:12px; }
-  .spinner { display:inline-block; width:16px; height:16px; border:2px solid #fff4; border-top-color:#fff; border-radius:50%; animation:spin .8s linear infinite; vertical-align:-3px; }
-  @keyframes spin { to { transform:rotate(360deg); } }
-  .meta { display:flex; gap:16px; align-items:center; margin-top:16px; }
-  .thumb { width:150px; border-radius:10px; flex-shrink:0; background:#000; aspect-ratio:16/9; object-fit:cover; }
-  .title { font-size:16px; font-weight:600; margin-bottom:6px; line-height:1.4; }
-  .dur { color:var(--muted); font-size:13px; margin-top:10px; }
-  .preview { margin-top:16px; position:relative; padding-top:56.25%; border-radius:10px; overflow:hidden; background:#000; }
-  .preview iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
-  .range-block { margin-top:18px; }
-  .range-block label { display:flex; justify-content:space-between; font-size:13px; color:var(--muted); margin-bottom:6px; }
-  .range-block label b { color:var(--text); font-weight:600; }
-  input[type=range] { width:100%; accent-color:var(--accent); }
-  .actions { margin-top:16px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-  .contact-top { display:flex; gap:22px; align-items:center; margin-top:14px; flex-wrap:wrap; }
-  .avatar { width:110px; height:110px; border-radius:50%; border:3px solid var(--border); object-fit:cover; }
-  .bio { color:var(--muted); line-height:1.8; font-size:14px; max-width:560px; }
-  .ig { display:inline-flex; align-items:center; gap:8px; background:linear-gradient(45deg,#f09433,#e6683c,#dc2743,#cc2366,#bc1888); color:#fff; padding:11px 18px; border-radius:10px; font-weight:600; font-size:14px; }
-  .contact-form { display:flex; flex-direction:column; gap:12px; margin-top:16px; }
-  .contact-form .row { gap:12px; }
-  .hint { color:var(--muted); font-size:12px; margin-top:8px; line-height:1.6; }
-  footer { text-align:center; color:#4c5462; font-size:12px; padding:26px 0 40px; }
-  @media (max-width:600px) {
-    .nav-in { gap:10px; padding:10px 12px; flex-wrap:wrap; }
-    .links { gap:2px; }
-    .links a, .drop-btn { padding:7px 9px; font-size:13px; }
-    .wrap { padding:18px 12px 50px; }
-    .hero { padding:24px 0 18px; }
-    .hero h1 { font-size:26px; }
-    .card { padding:14px; }
-    .row { flex-direction:column; }
-    .meta { flex-direction:column; align-items:stretch; }
-    .thumb { width:100%; }
-    .opt-choice .btn { min-width:0; }
-    .btn-big { padding:16px 30px; font-size:20px; }
-  }
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>VL CLIP — تحميل المقاطع وأدوات الصور</title>
+<meta name="description" content="VL CLIP — حمّل واقصِ المقاطع من يوتيوب وإنستغرام وتيك توك وفيسبوك وغيرها (MP4/MP3)، وأزل خلفية الصور وحوّل صيغها وكبّرها وقصّها في متصفحك.">
+<meta name="theme-color" content="#06050c">
+<meta name="color-scheme" content="dark light">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="VL CLIP">
+<meta property="og:title" content="VL CLIP — تحميل المقاطع وأدوات الصور">
+<meta property="og:description" content="حمّل واقصِ المقاطع من مواقع التواصل، وأدوات صور تعمل بالكامل في متصفحك.">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg">
+<link rel="apple-touch-icon" href="/static/img/favicon.svg">
+<link rel="manifest" href="/static/site.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter+Tight:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>
+(function(){try{if(localStorage.getItem('vlclip_theme')==='light'){document.documentElement.setAttribute('data-theme','light');var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content','#eef2fb');}}catch(e){}})();
+</script>
+<link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body>
 
-<nav>
-  <div class="nav-in">
-    <a class="logo" data-nav="home" style="cursor:pointer">YT <span>Clip</span></a>
-    <div class="links">
-      <a data-nav="home">الرئيسية</a>
-      <a data-nav="tool-video">قص الفيديو</a>
-      <div class="drop" id="drop">
-        <button class="drop-btn" id="drop-btn">أدوات الصور ▾</button>
-        <div class="drop-menu">
-          <a data-nav="tool-bg">إزالة الخلفية</a>
-          <a data-nav="tool-upscale">تكبير وتوضيح</a>
-          <a data-nav="tool-convert">تحويل الصيغ</a>
-          <a data-nav="tool-crop">قص الأشكال</a>
-        </div>
-      </div>
-      <a data-nav="contact">تواصل</a>
-    </div>
+<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+
+<div class="dynamic-island" id="dynamic-island" aria-live="polite"><div class="di-inner" id="di-inner"></div></div>
+
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="brand" href="#" data-nav="home" aria-label="VL CLIP — الرئيسية">
+      <span class="brand-dot"></span><span class="brand-vl">VL</span> <em>CLIP</em>
+    </a>
+    <nav class="top-nav" aria-label="التنقل الرئيسي">
+      <a href="#" data-nav="home">الرئيسية</a>
+      <a href="#" data-nav="tool-video">تحميل فيديو</a>
+      <a href="#" data-nav="images">أدوات الصور</a>
+      <a href="#" data-nav="contact">تواصل</a>
+    </nav>
+    <button class="icon-btn" id="theme-toggle" type="button" aria-label="تبديل المظهر" title="تبديل المظهر">
+      <svg class="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      <svg class="ic-sun hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    </button>
   </div>
-</nav>
+</header>
 
-<div class="wrap">
+<main class="wrap">
 
-  <section id="view-home">
+  <!-- ================= الرئيسية ================= -->
+  <section id="view-home" class="view">
     <div class="hero">
-      <h1>YT <span>Clip</span> — فيديو وصور</h1>
-      <p>حمّل واقصِ المقاطع من يوتيوب، إنستغرام، تيك توك، فيسبوك وغيرها بجودة عالية، مع معالجة الصور بالكامل في متصفحك: إزالة الخلفية، تكبير الصور، تحويل الصيغ، وقص الأشكال. بدون تثبيت أي برنامج.</p>
+      <div class="hero-pill"><span class="pulse-dot"></span> كل الأدوات تعمل داخل متصفحك — بدون رفع وبدون تثبيت</div>
+      <h1 class="hero-title">VL <span>CLIP</span></h1>
+      <p class="hero-sub">حمّل واقصِ المقاطع من يوتيوب وإنستغرام وتيك توك وفيسبوك وغيرها بجودة عالية، وحوّل صورك وأزل خلفيتها وكبّرها وقصّها — كل ذلك في مكان واحد أنيق.</p>
+      <div class="hero-cta">
+        <button class="btn btn-primary btn-lg" type="button" data-nav="tool-video">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5z"/></svg>
+          تحميل فيديو
+        </button>
+        <button class="btn btn-ghost btn-lg" type="button" data-nav="images">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="4"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-4.5-4.5L7 20"/></svg>
+          أدوات الصور
+        </button>
+      </div>
     </div>
-    <div class="grid">
-      <div class="tool-card" data-nav="tool-video">
-        <div class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#e8eaf0" stroke-width="1.6" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.1 7.6 20 20M8.1 16.4 20 4"/></svg></div>
+
+    <div class="sec-head">
+      <h2>الأدوات</h2>
+      <small>5 أدوات في مكان واحد</small>
+    </div>
+    <div class="app-grid">
+      <div class="tile" data-nav="tool-video" role="button" tabindex="0">
+        <div class="tile-icon g-video"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.1 7.6 20 20M8.1 16.4 20 4"/></svg></div>
         <h3>قص وتحميل الفيديو</h3>
-        <p>حمّل المقاطع من يوتيوب وإنستغرام وتيك توك وفيسبوك وغيرها — كاملة أو جزءاً محدداً — MP4 أو MP3.</p>
+        <p>يوتيوب، إنستغرام، تيك توك، فيسبوك وغيرها — كاملاً أو جزءاً محدداً، MP4 أو MP3.</p>
       </div>
-      <div class="tool-card" data-nav="tool-bg">
-        <div class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#e8eaf0" stroke-width="1.6" stroke-linecap="round"><path d="m12 3-1.9 5.1L5 10l5.1 1.9L12 17l1.9-5.1L19 10l-5.1-1.9L12 3z"/><path d="M19 15l-.9 2.1L16 18l2.1.9L19 21l.9-2.1L22 18l-2.1-.9L19 15z"/></svg></div>
+      <div class="tile" data-nav="tool-bg" role="button" tabindex="0">
+        <div class="tile-icon g-bg"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.1L5 10l5.1 1.9L12 17l1.9-5.1L19 10l-5.1-1.9L12 3z"/><path d="M19 15l-.9 2.1L16 18l2.1.9L19 21l.9-2.1L22 18l-2.1-.9L19 15z"/></svg></div>
         <h3>إزالة الخلفية</h3>
-        <p>نزع الخلفية تلقائياً بالذكاء الاصطناعي → PNG بخلفية شفافة.</p>
+        <p>نزع الخلفية تلقائياً بالذكاء الاصطناعي → PNG شفاف.</p>
       </div>
-      <div class="tool-card" data-nav="tool-upscale">
-        <div class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#e8eaf0" stroke-width="1.6" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M11 8v6M8 11h6"/></svg></div>
+      <div class="tile" data-nav="tool-upscale" role="button" tabindex="0">
+        <div class="tile-icon g-up"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M11 8v6M8 11h6"/></svg></div>
         <h3>تكبير وتوضيح</h3>
         <p>رفع دقة الصور المنخفضة بالذكاء الاصطناعي حتى 4x.</p>
       </div>
-      <div class="tool-card" data-nav="tool-convert">
-        <div class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#e8eaf0" stroke-width="1.6" stroke-linecap="round"><path d="M8 4 4 8l4 4"/><path d="M4 8h13a3 3 0 0 1 3 3v1M16 20l4-4-4-4"/><path d="M20 16H7a3 3 0 0 1-3-3v-1"/></svg></div>
+      <div class="tile" data-nav="tool-convert" role="button" tabindex="0">
+        <div class="tile-icon g-cv"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4 4 8l4 4"/><path d="M4 8h13a3 3 0 0 1 3 3v1M16 20l4-4-4-4"/><path d="M20 16H7a3 3 0 0 1-3-3v-1"/></svg></div>
         <h3>تحويل الصيغ</h3>
         <p>JPG، PNG، WEBP و HEIC (إدخال) — بسرعة وبدون رفع.</p>
       </div>
-      <div class="tool-card" data-nav="tool-crop">
-        <div class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#e8eaf0" stroke-width="1.6" stroke-linecap="round"><path d="M12 3 21 20H3L12 3z"/><circle cx="12" cy="14" r="2" fill="#e8eaf0" stroke="none"/></svg></div>
+      <div class="tile" data-nav="tool-crop" role="button" tabindex="0">
+        <div class="tile-icon g-crop"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 21 20H3L12 3z"/><circle cx="12" cy="14" r="2" fill="#fff" stroke="none"/></svg></div>
         <h3>قص الأشكال</h3>
         <p>قص الصورة بدائرة، مثلث، قلب، نجمة أو سداسي → PNG شفاف.</p>
       </div>
-      <div class="tool-card" data-nav="contact">
-        <div class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#e8eaf0" stroke-width="1.6" stroke-linecap="round"><path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/></svg></div>
-        <h3>تواصل معي</h3>
-        <p>رسالة مباشرة، استفسار، أو اقتراح ميزة جديدة.</p>
+    </div>
+
+    <div class="features">
+      <div class="feature">
+        <div class="feature-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg></div>
+        <div><b>قص فوري</b><span>تحميل الجزء المحدد فقط دون انتظار الفيديو كاملاً.</span></div>
+      </div>
+      <div class="feature">
+        <div class="feature-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M8 10h8M8 14h5"/></svg></div>
+        <div><b>جودة تصل إلى 4K</b><span>MP4 بأعلى دقة متاحة، و MP3 بجودة 320kbps.</span></div>
+      </div>
+      <div class="feature">
+        <div class="feature-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.4 3 8.3 7 10 4-1.7 7-5.6 7-10V6l-7-3z"/><path d="m9 12 2 2 4-4"/></svg></div>
+        <div><b>خصوصية كاملة</b><span>أدوات الصور تعمل محلياً في متصفحك ولا تُرفع إلى أي خادم.</span></div>
       </div>
     </div>
-    <footer>YT Clip — المعالجة تجري في متصفحك، لا تُرفع صورك إلى أي خادم.</footer>
+
+    <div class="sec-head">
+      <h2>مواقع مدعومة</h2>
+      <small>الصق الرابط مباشرة</small>
+    </div>
+    <div class="plat-row">
+      <span class="plat"><i style="--c:#ff4d4d"></i>يوتيوب</span>
+      <span class="plat"><i style="--c:#f43f96"></i>إنستغرام</span>
+      <span class="plat"><i style="--c:#69e6ee"></i>تيك توك</span>
+      <span class="plat"><i style="--c:#2b8cff"></i>فيسبوك</span>
+      <span class="plat"><i style="--c:#e8eaf0"></i>X (تويتر)</span>
+      <span class="plat"><i style="--c:#ffd60a"></i>سناب شات</span>
+      <span class="plat"><i style="--c:#ff6a3d"></i>ريديت</span>
+      <span class="plat"><i style="--c:#ff375f"></i>بينترست</span>
+      <span class="plat"><i style="--c:#5eead4"></i>فيميو</span>
+      <span class="plat"><i style="--c:#8ea7ff"></i>ديلي موشن</span>
+      <span class="plat"><i style="--c:#bf5af2"></i>تويتش</span>
+    </div>
+
+    <footer class="foot">VL CLIP — صُنع بعناية بواسطة <a href="#" data-nav="contact">v0id</a></footer>
   </section>
 
-  <section id="view-tool-video" class="hidden">
-    <a class="back" data-nav="home">→ الرئيسية</a>
-    <div class="section-title">تحميل وقص المقاطع</div>
+  <!-- ================= تحميل وقص الفيديو ================= -->
+  <section id="view-tool-video" class="view hidden">
+    <a class="back" href="#" data-nav="home">→ الرئيسية</a>
+    <h2 class="sec-title">تحميل وقص المقاطع</h2>
+    <p class="sec-sub">الصق الرابط، اختر الجودة أو MP3، ثم حمّل كاملاً أو اقصص الجزء الذي تريده.</p>
     <div class="card">
-      <div class="row">
-        <input type="url" id="url" placeholder="الصق رابط يوتيوب، إنستغرام، تيك توك، فيسبوك..." dir="ltr" autocomplete="off">
-        <button class="btn btn-primary" id="go">جلب الجودات</button>
+      <div class="url-row">
+        <input class="input" type="url" id="url" placeholder="الصق رابط يوتيوب، إنستغرام، تيك توك، فيسبوك..." dir="ltr" autocomplete="off" spellcheck="false">
+        <button class="btn btn-primary" id="go" type="button">جلب الجودات</button>
       </div>
-      <div class="err hidden" id="err"></div>
+      <div class="recent hidden" id="recent"></div>
+      <div class="err-banner hidden" id="err"></div>
       <div class="meta hidden" id="meta">
         <img class="thumb" id="thumb" alt="">
-        <div style="flex:1">
+        <div class="meta-body">
           <div class="title" id="title"></div>
-          <div class="dur" id="dur"></div>
-          <button class="btn btn-ghost" id="preview-toggle" style="padding:8px 14px;font-size:13px;margin-top:8px">عرض المعاينة</button>
+          <div class="chips-line">
+            <span class="pill" id="dur"></span>
+            <span class="pill pill-accent hidden" id="platform"></span>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="preview-toggle" type="button" style="margin-top:10px">عرض المعاينة</button>
         </div>
       </div>
       <div class="preview hidden" id="preview"></div>
       <div id="v-select">
-        <div class="opt-row hidden" id="q-chips" style="margin-top:16px"></div>
+        <div class="seg hidden" id="q-chips"></div>
         <div class="opt-choice">
-          <button class="btn btn-sec btn-lg" id="dl-full">تحميل الفيديو كاملاً</button>
-          <button class="btn btn-ghost btn-lg" id="toggle-trim">قص جزء معيّن</button>
+          <button class="btn btn-primary btn-lg" id="dl-full" type="button">تحميل الفيديو كاملاً</button>
+          <button class="btn btn-ghost btn-lg" id="toggle-trim" type="button">قص جزء معيّن</button>
         </div>
         <div class="range-block hidden" id="range-block">
-          <label>البداية <b id="s-label">0:00:00</b></label>
+          <label for="s">البداية <b id="s-label">0:00:00</b></label>
           <input type="range" id="s" value="0" min="0" max="1" step="0.1">
-          <label>النهاية <b id="e-label"></b></label>
+          <label for="e">النهاية <b id="e-label"></b></label>
           <input type="range" id="e" value="1" min="0" max="1" step="0.1">
-          <div class="actions" style="margin-top:14px">
-            <button class="btn btn-sec" id="dl-clip">تحميل الجزء المحدد</button>
+          <div class="trim-foot">
+            <span class="pill pill-accent" id="trim-len">المدة المحددة: 0:00:00</span>
+            <button class="btn btn-primary" id="dl-clip" type="button">تحميل الجزء المحدد</button>
           </div>
         </div>
-        <div class="bar hidden" id="bar"><div id="bar-fill"></div></div>
-        <div class="status hidden" id="status"></div>
+        <div class="progress-panel hidden" id="progress-panel">
+          <div class="bar" id="bar"><div id="bar-fill"></div></div>
+          <div class="status hidden" id="status"></div>
+        </div>
       </div>
       <div id="v-done" class="done-box hidden">
         <div class="done-title">جاهز!</div>
         <a class="btn-big" id="download" href="#">تحميل الملف</a>
-        <div class="actions" style="margin-top:20px;justify-content:center">
-          <button class="btn btn-ghost btn-sm" id="again">تحميل مقطع آخر</button>
+        <div class="actions" style="margin-top:18px;justify-content:center">
+          <button class="btn btn-ghost btn-sm" id="again" type="button">تحميل مقطع آخر</button>
         </div>
       </div>
     </div>
-    <div class="hint">يدعم الموقع: يوتيوب، إنستغرام، تيك توك، فيسبوك، X (تويتر)، سناب شات، ريديت، بينترست، فيميو، ديلي موشن، تويتش. الصق الرابط واضغط Enter لتظهر الجودات، اختر الجودة أو MP3، ثم حمّل الملف كاملاً أو اقصص جزءاً محدداً. بعض المحتوى الخاص قد يتطلب كوكيز الحساب.</div>
+    <p class="hint">بعض المحتوى الخاص أو المقيّد قد يتطلب كوكيز الحساب على الخادم. المعاينة المدمجة متاحة ليوتيوب فقط.</p>
   </section>
 
-  <section id="view-tool-bg" class="hidden">
-    <a class="back" data-nav="home">→ الرئيسية</a>
-    <div class="section-title">إزالة الخلفية</div>
-    <div class="card">
-      <div class="dropzone" id="dz-bg"><svg viewBox="0 0 24 24" fill="none" stroke="#9aa3b2" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m8 14 3-3 3 3 2-2 4 4"/><circle cx="9" cy="10" r="1.4"/></svg>اسحب الصورة هنا أو انقر للاختيار<small>PNG / JPG / WEBP / GIF / HEIC</small></div>
-      <div class="err hidden" id="err-bg"></div>
-      <div class="preview-box hidden" id="pv-bg">
-        <div class="pane"><h4>الأصل</h4><img id="bg-orig" alt=""></div>
-        <div class="pane"><h4>النتيجة (خلفية شفافة)</h4><img id="bg-result" alt=""></div>
+  <!-- ================= مركز أدوات الصور ================= -->
+  <section id="view-images" class="view hidden">
+    <a class="back" href="#" data-nav="home">→ الرئيسية</a>
+    <h2 class="sec-title">أدوات الصور</h2>
+    <p class="sec-sub">معالجة كاملة داخل متصفحك — لا تُرفع صورك إلى أي خادم.</p>
+    <div class="app-grid app-grid-4">
+      <div class="tile" data-nav="tool-bg" role="button" tabindex="0">
+        <div class="tile-icon g-bg"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.1L5 10l5.1 1.9L12 17l1.9-5.1L19 10l-5.1-1.9L12 3z"/><path d="M19 15l-.9 2.1L16 18l2.1.9L19 21l.9-2.1L22 18l-2.1-.9L19 15z"/></svg></div>
+        <h3>إزالة الخلفية</h3>
+        <p>نزع الخلفية تلقائياً بالذكاء الاصطناعي → PNG شفاف.</p>
       </div>
-      <div class="actions hidden" id="bg-actions">
-        <button class="btn btn-sec" id="bg-run">إزالة الخلفية</button>
-        <a class="btn btn-primary hidden" id="bg-dl" download="background-removed.png">تحميل PNG</a>
+      <div class="tile" data-nav="tool-upscale" role="button" tabindex="0">
+        <div class="tile-icon g-up"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M11 8v6M8 11h6"/></svg></div>
+        <h3>تكبير وتوضيح</h3>
+        <p>رفع دقة الصور المنخفضة بالذكاء الاصطناعي حتى 4x.</p>
       </div>
-      <div class="bar hidden" id="bg-bar"><div id="bg-bar-fill"></div></div>
-      <div class="status hidden" id="bg-status"></div>
-      <div class="err hidden" id="bg-err"></div>
+      <div class="tile" data-nav="tool-convert" role="button" tabindex="0">
+        <div class="tile-icon g-cv"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4 4 8l4 4"/><path d="M4 8h13a3 3 0 0 1 3 3v1M16 20l4-4-4-4"/><path d="M20 16H7a3 3 0 0 1-3-3v-1"/></svg></div>
+        <h3>تحويل الصيغ</h3>
+        <p>JPG، PNG، WEBP و HEIC (إدخال) — بسرعة وبدون رفع.</p>
+      </div>
+      <div class="tile" data-nav="tool-crop" role="button" tabindex="0">
+        <div class="tile-icon g-crop"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 21 20H3L12 3z"/><circle cx="12" cy="14" r="2" fill="#fff" stroke="none"/></svg></div>
+        <h3>قص الأشكال</h3>
+        <p>قص الصورة بدائرة، مثلث، قلب، نجمة أو سداسي → PNG شفاف.</p>
+      </div>
     </div>
   </section>
 
-  <section id="view-tool-upscale" class="hidden">
-    <a class="back" data-nav="home">→ الرئيسية</a>
-    <div class="section-title">تكبير وتوضيح الصور</div>
+  <!-- ================= إزالة الخلفية ================= -->
+  <section id="view-tool-bg" class="view hidden">
+    <a class="back" href="#" data-nav="images">→ أدوات الصور</a>
+    <h2 class="sec-title">إزالة الخلفية</h2>
+    <p class="sec-sub">اختر صورة أو اسحبها هنا — يمكنك أيضاً لصق صورة مباشرة بـ Ctrl+V.</p>
     <div class="card">
-      <div class="dropzone" id="dz-upscale"><svg viewBox="0 0 24 24" fill="none" stroke="#9aa3b2" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m8 14 3-3 3 3 2-2 4 4"/><circle cx="9" cy="10" r="1.4"/></svg>اسحب الصورة هنا أو انقر للاختيار<small>يفضّل صور منخفضة الدقة لنتيجة أفضل</small></div>
-      <div class="err hidden" id="err-upscale"></div>
-      <div class="opt-row hidden" id="scale-opts">
+      <div class="dropzone" id="dz-bg">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m8 14 3-3 3 3 2-2 4 4"/><circle cx="9" cy="10" r="1.4"/></svg>
+        <b>اسحب الصورة هنا أو انقر للاختيار</b>
+        <small>PNG / JPG / WEBP / GIF / HEIC</small>
+      </div>
+      <div class="err-banner hidden" id="err-bg"></div>
+      <div class="preview-box hidden" id="pv-bg">
+        <div class="pane"><h4>الأصل</h4><div class="img-frame"><img id="bg-orig" alt=""></div></div>
+        <div class="pane"><h4>النتيجة (خلفية شفافة)</h4><div class="img-frame"><img id="bg-result" alt=""></div></div>
+      </div>
+      <div class="actions hidden" id="bg-actions">
+        <button class="btn btn-primary" id="bg-run" type="button">إزالة الخلفية</button>
+        <a class="btn btn-success hidden" id="bg-dl" download="background-removed.png">تحميل PNG</a>
+        <button class="btn btn-ghost hidden" id="bg-copy" type="button">نسخ الصورة</button>
+      </div>
+      <div class="bar hidden" id="bg-bar"><div id="bg-bar-fill"></div></div>
+      <div class="status hidden" id="bg-status"></div>
+      <div class="err-banner hidden" id="bg-err"></div>
+    </div>
+  </section>
+
+  <!-- ================= تكبير الصور ================= -->
+  <section id="view-tool-upscale" class="view hidden">
+    <a class="back" href="#" data-nav="images">→ أدوات الصور</a>
+    <h2 class="sec-title">تكبير وتوضيح الصور</h2>
+    <p class="sec-sub">رفع دقة الصور المنخفضة بالذكاء الاصطناعي — يعمل محلياً في متصفحك.</p>
+    <div class="card">
+      <div class="dropzone" id="dz-upscale">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m8 14 3-3 3 3 2-2 4 4"/><circle cx="9" cy="10" r="1.4"/></svg>
+        <b>اسحب الصورة هنا أو انقر للاختيار</b>
+        <small>يفضّل صور منخفضة الدقة لنتيجة أفضل</small>
+      </div>
+      <div class="err-banner hidden" id="err-upscale"></div>
+      <div class="seg hidden" id="scale-opts">
         <div class="opt active" data-scale="4">4x<small>أقصى دقة</small></div>
         <div class="opt" data-scale="2">2x<small>أسرع</small></div>
       </div>
       <div class="preview-box hidden" id="pv-upscale">
-        <div class="pane"><h4>الأصل</h4><img id="up-orig" alt=""></div>
-        <div class="pane"><h4>بعد التكبير</h4><img id="up-result" alt=""></div>
+        <div class="pane"><h4>الأصل</h4><div class="img-frame"><img id="up-orig" alt=""></div></div>
+        <div class="pane"><h4>بعد التكبير</h4><div class="img-frame"><img id="up-result" alt=""></div></div>
       </div>
       <div class="actions hidden" id="up-actions">
-        <button class="btn btn-sec" id="up-run">تكبير بالذكاء الاصطناعي</button>
-        <a class="btn btn-primary hidden" id="up-dl" download="upscaled.png">تحميل النتيجة</a>
+        <button class="btn btn-primary" id="up-run" type="button">تكبير بالذكاء الاصطناعي</button>
+        <a class="btn btn-success hidden" id="up-dl" download="upscaled.png">تحميل النتيجة</a>
+        <button class="btn btn-ghost hidden" id="up-copy" type="button">نسخ الصورة</button>
       </div>
       <div class="bar hidden" id="up-bar"><div id="up-bar-fill"></div></div>
       <div class="status hidden" id="up-status"></div>
-      <div class="err hidden" id="up-err"></div>
+      <div class="err-banner hidden" id="up-err"></div>
     </div>
   </section>
 
-  <section id="view-tool-convert" class="hidden">
-    <a class="back" data-nav="home">→ الرئيسية</a>
-    <div class="section-title">تحويل صيغ الصور</div>
+  <!-- ================= تحويل الصيغ ================= -->
+  <section id="view-tool-convert" class="view hidden">
+    <a class="back" href="#" data-nav="images">→ أدوات الصور</a>
+    <h2 class="sec-title">تحويل صيغ الصور</h2>
+    <p class="sec-sub">JPG، PNG، WEBP و HEIC (إدخال) — تحويل فوري داخل متصفحك.</p>
     <div class="card">
-      <div class="dropzone" id="dz-convert"><svg viewBox="0 0 24 24" fill="none" stroke="#9aa3b2" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m8 14 3-3 3 3 2-2 4 4"/><circle cx="9" cy="10" r="1.4"/></svg>اسحب الصورة هنا أو انقر للاختيار<small>JPG / PNG / WEBP / GIF / HEIC</small></div>
-      <div class="err hidden" id="err-convert"></div>
-      <div class="opt-row hidden" id="fmt-opts">
+      <div class="dropzone" id="dz-convert">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m8 14 3-3 3 3 2-2 4 4"/><circle cx="9" cy="10" r="1.4"/></svg>
+        <b>اسحب الصورة هنا أو انقر للاختيار</b>
+        <small>JPG / PNG / WEBP / GIF / HEIC</small>
+      </div>
+      <div class="err-banner hidden" id="err-convert"></div>
+      <div class="seg hidden" id="fmt-opts">
         <div class="opt" data-fmt="jpg">JPG</div>
         <div class="opt active" data-fmt="png">PNG</div>
         <div class="opt" data-fmt="webp">WEBP</div>
         <div class="opt" data-fmt="gif">GIF</div>
       </div>
       <div class="preview-box hidden" id="pv-convert">
-        <div class="pane"><h4>الأصل</h4><img id="cv-orig" alt=""></div>
-        <div class="pane"><h4>بعد التحويل</h4><img id="cv-result" alt=""></div>
+        <div class="pane"><h4>الأصل</h4><div class="img-frame"><img id="cv-orig" alt=""></div></div>
+        <div class="pane"><h4>بعد التحويل</h4><div class="img-frame"><img id="cv-result" alt=""></div></div>
       </div>
       <div class="actions hidden" id="cv-actions">
-        <button class="btn btn-sec" id="cv-run">تحويل</button>
-        <a class="btn btn-primary hidden" id="cv-dl" download="converted.png">تحميل</a>
+        <button class="btn btn-primary" id="cv-run" type="button">تحويل</button>
+        <a class="btn btn-success hidden" id="cv-dl" download="converted.png">تحميل</a>
       </div>
       <div class="status hidden" id="cv-status"></div>
-      <div class="err hidden" id="cv-err"></div>
+      <div class="err-banner hidden" id="cv-err"></div>
     </div>
   </section>
 
-  <section id="view-tool-crop" class="hidden">
-    <a class="back" data-nav="home">→ الرئيسية</a>
-    <div class="section-title">قص الأشكال</div>
+  <!-- ================= قص الأشكال ================= -->
+  <section id="view-tool-crop" class="view hidden">
+    <a class="back" href="#" data-nav="images">→ أدوات الصور</a>
+    <h2 class="sec-title">قص الأشكال</h2>
+    <p class="sec-sub">اختر شكلاً واقصص صورتك → PNG بخلفية شفافة.</p>
     <div class="card">
-      <div class="dropzone" id="dz-crop"><svg viewBox="0 0 24 24" fill="none" stroke="#9aa3b2" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m8 14 3-3 3 3 2-2 4 4"/><circle cx="9" cy="10" r="1.4"/></svg>اسحب الصورة هنا أو انقر للاختيار<small>PNG / JPG / WEBP / GIF / HEIC</small></div>
-      <div class="err hidden" id="err-crop"></div>
-      <div class="opt-row hidden" id="shape-opts">
+      <div class="dropzone" id="dz-crop">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m8 14 3-3 3 3 2-2 4 4"/><circle cx="9" cy="10" r="1.4"/></svg>
+        <b>اسحب الصورة هنا أو انقر للاختيار</b>
+        <small>PNG / JPG / WEBP / GIF / HEIC</small>
+      </div>
+      <div class="err-banner hidden" id="err-crop"></div>
+      <div class="seg hidden" id="shape-opts">
         <div class="opt active" data-shape="circle">دائرة</div>
         <div class="opt" data-shape="triangle">مثلث</div>
         <div class="opt" data-shape="heart">قلب</div>
@@ -309,50 +330,95 @@
         <div class="opt" data-shape="hexagon">سداسي</div>
       </div>
       <div class="preview-box hidden" id="pv-crop">
-        <div class="pane"><h4>الأصل</h4><img id="cr-orig" alt=""></div>
-        <div class="pane"><h4>بعد القص</h4><img id="cr-result" alt=""></div>
+        <div class="pane"><h4>الأصل</h4><div class="img-frame"><img id="cr-orig" alt=""></div></div>
+        <div class="pane"><h4>بعد القص</h4><div class="img-frame"><img id="cr-result" alt=""></div></div>
       </div>
       <div class="actions hidden" id="cr-actions">
-        <button class="btn btn-sec" id="cr-run">قص</button>
-        <a class="btn btn-primary hidden" id="cr-dl" download="cropped.png">تحميل PNG</a>
+        <button class="btn btn-primary" id="cr-run" type="button">قص</button>
+        <a class="btn btn-success hidden" id="cr-dl" download="cropped.png">تحميل PNG</a>
+        <button class="btn btn-ghost hidden" id="cr-copy" type="button">نسخ الصورة</button>
       </div>
       <div class="status hidden" id="cr-status"></div>
-      <div class="err hidden" id="cr-err"></div>
+      <div class="err-banner hidden" id="cr-err"></div>
     </div>
   </section>
 
-  <section id="view-contact" class="hidden">
-    <a class="back" data-nav="home">→ الرئيسية</a>
-    <div class="section-title">تواصل معي</div>
-    <div class="card">
-      <div class="contact-top">
-        <img class="avatar" src="/static/img/profile.svg" alt="YT Clip" width="110" height="110">
-        <div>
-          <div class="title" style="font-size:18px">مرحباً! أنا مطوّر هذا الموقع</div>
-          <div class="bio">أرحب بأي استفسار أو ملاحظة أو اقتراح لتطوير الأدوات. اكتب لي رسالة وسأرد عليك في أقرب وقت ممكن.</div>
-          <div class="actions" style="margin-top:14px">
-            <a class="ig hidden" id="ig-link" href="#" target="_blank" rel="noopener">تابعني على إنستغرام</a>
-          </div>
-        </div>
+  <!-- ================= تواصل ================= -->
+  <section id="view-contact" class="view hidden">
+    <a class="back" href="#" data-nav="home">→ الرئيسية</a>
+    <h2 class="sec-title">تواصل معي</h2>
+    <p class="sec-sub">تابعني على مواقع التواصل أو أرسل لي رسالة مباشرة.</p>
+
+    <div class="card profile-card">
+      <div class="avatar-ring"><img src="/static/img/avatar.webp" alt="v0id" width="104" height="104"></div>
+      <h3 class="profile-name">v0id</h3>
+      <div class="pill-status"><span class="status-dot"></span>ادعونا بالتوفيق ونجاح ( bac )</div>
+      <p class="bio">أنا بن ورقلة محمد الأمين، صاحب موقع v0id. طالب جزائري في شعبة العلوم التجريبية أستعد لشهادة البكالوريا، وأعمل في الوقت نفسه على تطوير مشاريع تقنية وبرمجيات باستخدام C++ وتقنيات الويب. هذا موقعي VL CLIP — أتمنى أن يفيدك.</p>
+
+      <div class="socials">
+        <a class="social ig" href="https://www.instagram.com/l4.mn_/" target="_blank" rel="noopener">
+          <span class="social-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r="1" fill="currentColor" stroke="none"/></svg></span>
+          <span class="social-txt"><b>Instagram</b><small>@l4.mn_</small></span>
+        </a>
+        <a class="social dc" href="https://discord.gg/j2z2dp5bf" target="_blank" rel="noopener">
+          <span class="social-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 6.5C9 5.8 10.5 5.5 12 5.5s3 .3 4.5 1c1.6 1.4 2.6 4 2.5 7.5-1.2 1.3-2.6 2.1-4.2 2.5l-.8-1.5c-.7.2-1.3.3-2 .3s-1.3-.1-2-.3l-.8 1.5c-1.6-.4-3-1.2-4.2-2.5-.1-3.5.9-6.1 2.5-7.5Z"/><circle cx="9.5" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="14.5" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg></span>
+          <span class="social-txt"><b>Discord</b><small>انضم إلى السيرفر</small></span>
+        </a>
+        <a class="social gh" href="https://github.com/voidq991" target="_blank" rel="noopener">
+          <span class="social-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="8" r="2.2"/><path d="M6 8.2v7.6M18 10.2c0 3.5-4 4-6 4.6-1.8.5-3 1.4-3 3.2"/></svg></span>
+          <span class="social-txt"><b>GitHub</b><small>@voidq991</small></span>
+        </a>
+        <a class="social ig2" href="https://www.instagram.com/v0iddd2/" target="_blank" rel="noopener">
+          <span class="social-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r="1" fill="currentColor" stroke="none"/></svg></span>
+          <span class="social-txt"><b>Instagram</b><small>@v0iddd2</small></span>
+        </a>
+        <a class="social tt" href="https://www.tiktok.com/@v0id.aim" target="_blank" rel="noopener">
+          <span class="social-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4v10.5a3.5 3.5 0 1 1-3-3.46"/><path d="M14 4c.4 2.6 2.1 4.2 4.7 4.4"/></svg></span>
+          <span class="social-txt"><b>TikTok</b><small>@v0id.aim</small></span>
+        </a>
       </div>
     </div>
+
     <div class="card">
-      <div class="title">أرسل رسالة</div>
+      <h3 class="card-title">أرسل رسالة</h3>
       <form class="contact-form" id="contact-form">
-        <input type="text" id="c-name" placeholder="اسمك" maxlength="100" required>
-        <input type="email" id="c-email" placeholder="بريدك الإلكتروني (اختياري)" maxlength="200">
-        <textarea id="c-msg" placeholder="رسالتك..." maxlength="5000" required></textarea>
-        <div class="actions">
-          <button class="btn btn-sec" type="submit">إرسال</button>
+        <div class="form-row">
+          <input class="input" type="text" id="c-name" placeholder="اسمك" maxlength="100" autocomplete="name" required>
+          <input class="input" type="email" id="c-email" placeholder="بريدك الإلكتروني (اختياري)" maxlength="200" autocomplete="email">
+        </div>
+        <textarea class="input" id="c-msg" placeholder="رسالتك..." maxlength="5000" required></textarea>
+        <div class="actions" style="margin-top:0">
+          <button class="btn btn-primary" type="submit">إرسال الرسالة</button>
           <span class="spinner hidden" id="c-spin"></span>
         </div>
-        <div class="status hidden" id="c-status"></div>
-        <div class="err hidden" id="c-err"></div>
+        <div class="note hidden" id="c-status"></div>
+        <div class="err-banner hidden" id="c-err"></div>
       </form>
     </div>
   </section>
 
-</div>
+</main>
+
+<nav class="dock" aria-label="التنقل السريع">
+  <button class="dock-item active" type="button" data-nav="home" data-dock="home">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/></svg>
+    <span>الرئيسية</span>
+  </button>
+  <button class="dock-item" type="button" data-nav="tool-video" data-dock="tool-video">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5-6-3.5z" fill="currentColor" stroke="none"/></svg>
+    <span>تحميل</span>
+  </button>
+  <button class="dock-item" type="button" data-nav="images" data-dock="images">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="4"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-4.5-4.5L7 20"/></svg>
+    <span>الصور</span>
+  </button>
+  <button class="dock-item" type="button" data-nav="contact" data-dock="contact">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"/></svg>
+    <span>تواصل</span>
+  </button>
+</nav>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script type="importmap">
 {
@@ -367,668 +433,6 @@
 <script src="/static/vendor/upscaler/default-model.min.js"></script>
 <script src="/static/vendor/upscaler/upscaler.min.js"></script>
 <script src="/static/vendor/heic2any.min.js"></script>
-<script>
-const $ = id => document.getElementById(id);
-const $$ = s => document.querySelectorAll(s);
-
-/* إعدادات الموقع — عدّلها حسب حساباتك */
-const SITE_CONFIG = {
-  instagram: '', // اسم مستخدم إنستغرام بدون @ (مثال: 'yourname'). اتركه فارغاً لإخفاء الزر.
-};
-
-(function initConfig() {
-  const ig = (SITE_CONFIG.instagram || '').trim().replace(/^@/, '');
-  if (ig) {
-    const link = $('ig-link');
-    link.href = 'https://www.instagram.com/' + encodeURIComponent(ig);
-    link.classList.remove('hidden');
-  }
-})();
-
-function showView(name) {
-  $$('section[id^=view-]').forEach(s => s.classList.add('hidden'));
-  $('view-' + name).classList.remove('hidden');
-  window.scrollTo(0, 0);
-  $('drop').classList.remove('open');
-}
-$$('[data-nav]').forEach(el => el.addEventListener('click', () => showView(el.dataset.nav)));
-$('drop-btn').onclick = e => { e.stopPropagation(); $('drop').classList.toggle('open'); };
-document.addEventListener('click', () => $('drop').classList.remove('open'));
-
-function fmtDur(s) {
-  s = Math.max(0, Math.round(s || 0));
-  return Math.floor(s / 3600) + ':' + String(Math.floor(s % 3600 / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
-}
-function showErr(id, msg) { const el = $(id); el.textContent = '⚠ ' + msg; el.classList.remove('hidden'); }
-function hideErr(id) { $(id).classList.add('hidden'); }
-function errText(j, fallback) {
-  return j && typeof j.detail === 'string' ? j.detail : (j && j.error ? String(j.error) : fallback);
-}
-
-/* ===== أدوات مساعدة للصور ===== */
-function makeDropzone(dzId, onChange) {
-  const dz = $(dzId);
-  const input = document.createElement('input');
-  input.type = 'file'; input.accept = 'image/*'; input.style.display = 'none';
-  dz.appendChild(input);
-  dz.addEventListener('click', () => input.click());
-  dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
-  dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
-  dz.addEventListener('drop', e => {
-    e.preventDefault(); dz.classList.remove('drag');
-    if (e.dataTransfer.files[0]) onChange(e.dataTransfer.files[0]);
-  });
-  input.addEventListener('change', () => { if (input.files[0]) onChange(input.files[0]); input.value = ''; });
-}
-
-/* يعيد رابط blob جديد ويلغي الرابط القديم المخزّن على العنصر */
-function setBlobUrl(el, blob) {
-  if (el.dataset.objurl) URL.revokeObjectURL(el.dataset.objurl);
-  const url = URL.createObjectURL(blob);
-  el.dataset.objurl = url;
-  return url;
-}
-
-async function fileToImage(file) {
-  if (!file) throw new Error('لم يتم اختيار ملف');
-  const ext = (file.name.split('.').pop() || '').toLowerCase();
-  const isHeic = ext === 'heic' || ext === 'heif';
-  if (!isHeic && !(file.type || '').startsWith('image/')) throw new Error('الرجاء اختيار ملف صورة صالح');
-  let blob = file;
-  if (isHeic) {
-    let out;
-    try { out = await heic2any({ blob: file, toType: 'image/png', quality: 1 }); }
-    catch (e) { throw new Error('تعذر قراءة صورة HEIC'); }
-    blob = Array.isArray(out) ? out[0] : out;
-  }
-  const url = URL.createObjectURL(blob);
-  try {
-    const img = await new Promise((res, rej) => {
-      const i = new Image();
-      i.onload = () => res(i);
-      i.onerror = () => rej(new Error('تعذر قراءة الصورة'));
-      i.src = url;
-    });
-    if (!img.naturalWidth || !img.naturalHeight) throw new Error('الصورة فارغة أو تالفة');
-    return { img, blob, width: img.naturalWidth, height: img.naturalHeight };
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
-function canvasToBlob(canvas, mime, quality) {
-  return new Promise((res, rej) => {
-    canvas.toBlob(b => b ? res(b) : rej(new Error('تعذر إنشاء الملف الناتج')), mime, quality);
-  });
-}
-
-const supportsMime = (() => {
-  const cache = {};
-  return mime => {
-    if (mime in cache) return cache[mime];
-    try {
-      const c = document.createElement('canvas'); c.width = 1; c.height = 1;
-      cache[mime] = c.toDataURL(mime).startsWith('data:' + mime);
-    } catch (e) { cache[mime] = false; }
-    return cache[mime];
-  };
-})();
-
-/* ===== أداة الفيديو ===== */
-const vstate = { id: null, duration: 0, previewOpen: false, previewTimer: null, isYoutube: false };
-const qstate = { qualities: { video: [], audio: false }, fmt: 'mp4', quality: null };
-
-function isYoutubeUrl(u) {
-  try {
-    const h = new URL(u).hostname.toLowerCase().replace(/^www\./, '');
-    return h === 'youtu.be' || h === 'youtube.com' || h === 'm.youtube.com' || h === 'music.youtube.com' || h.endsWith('.youtube.com') || h.endsWith('youtube-nocookie.com');
-  } catch (e) { return false; }
-}
-
-function updateActionLabels() {
-  const mp3 = qstate.fmt === 'mp3';
-  $('dl-full').textContent = mp3 ? 'تحميل الصوت MP3 كاملاً' : 'تحميل الفيديو كاملاً';
-  $('dl-clip').textContent = mp3 ? 'تحميل الجزء المحدد (MP3)' : 'تحميل الجزء المحدد';
-}
-
-async function fetchInfo(url) {
-  url = (url || '').trim();
-  if (!url) return;
-  hideErr('err');
-  $('go').disabled = true; $('go').innerHTML = '<span class="spinner"></span>';
-  vstate.id = null; vstate.previewOpen = false;
-  $('preview').classList.add('hidden'); $('preview').innerHTML = '';
-  $('meta').classList.add('hidden'); $('q-chips').classList.add('hidden');
-  $('v-done').classList.add('hidden'); $('v-select').classList.add('hidden');
-  try {
-    const r = await fetch('/api/info', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }),
-    });
-    let j;
-    try { j = await r.json(); } catch (e) { j = {}; }
-    if (!r.ok) throw new Error(errText(j, 'تعذر قراءة الفيديو'));
-    vstate.id = j.id;
-    vstate.duration = Number(j.duration) || 0;
-    vstate.previewOpen = false;
-    vstate.isYoutube = isYoutubeUrl($('url').value.trim());
-    qstate.qualities = j.qualities || { video: [], audio: false };
-    qstate.fmt = 'mp4';
-    qstate.quality = qstate.qualities.video.length ? qstate.qualities.video[0].height : null;
-    $('thumb').src = j.thumbnail || '';
-    $('thumb').style.display = j.thumbnail ? '' : 'none';
-    $('title').textContent = j.title || '';
-    $('dur').textContent = vstate.duration > 0 ? 'المدة: ' + fmtDur(vstate.duration) : 'المدة: غير معروفة';
-    $('meta').classList.remove('hidden');
-    $('preview').classList.add('hidden'); $('preview').innerHTML = '';
-    $('preview-toggle').textContent = 'عرض المعاينة';
-    $('q-chips').classList.remove('hidden');
-    $('v-done').classList.add('hidden');
-    $('v-select').classList.remove('hidden');
-    $('range-block').classList.add('hidden');
-    const canTrim = vstate.duration > 1;
-    $('toggle-trim').disabled = !canTrim;
-    $('toggle-trim').title = canTrim ? '' : 'القص غير متاح لهذا الرابط (المدة غير معروفة)';
-    $('bar').classList.add('hidden'); $('status').classList.add('hidden');
-    renderChips();
-    updateActionLabels();
-    setupTimeline();
-    $('preview-toggle').classList.toggle('hidden', !vstate.isYoutube);
-  } catch (e) {
-    showErr('err', e.message || 'تعذر قراءة الفيديو');
-  } finally {
-    $('go').disabled = false; $('go').textContent = 'جلب الجودات';
-  }
-}
-
-function makeChip(label, sub, onClick) {
-  const d = document.createElement('div');
-  d.className = 'opt';
-  d.textContent = label;
-  if (sub) { const s = document.createElement('small'); s.textContent = sub; d.appendChild(s); }
-  d.addEventListener('click', onClick);
-  return d;
-}
-
-function renderChips() {
-  const box = $('q-chips'); box.innerHTML = '';
-  const vids = qstate.qualities.video || [];
-  if (!vids.length) {
-    const d = makeChip('أفضل جودة', 'تلقائي', () => selectFormat('mp4', null));
-    d.dataset.q = 'auto';
-    if (qstate.fmt === 'mp4' && qstate.quality == null) d.classList.add('active');
-    box.appendChild(d);
-  }
-  vids.forEach(q => {
-    const active = qstate.fmt === 'mp4' && qstate.quality === q.height;
-    const d = makeChip(
-      q.height >= 2160 ? '4K' : q.height + 'p',
-      q.ext + (q.fps > 30 ? ' ' + q.fps + 'fps' : ''),
-      () => selectFormat('mp4', q.height)
-    );
-    d.dataset.q = q.height;
-    if (active) d.classList.add('active');
-    box.appendChild(d);
-  });
-  if (qstate.qualities.audio) {
-    const d = makeChip('MP3', '320kbps', () => selectFormat('mp3', null));
-    d.dataset.q = 'mp3';
-    if (qstate.fmt === 'mp3') d.classList.add('active');
-    box.appendChild(d);
-  }
-}
-
-function selectFormat(fmt, height) {
-  qstate.fmt = fmt; qstate.quality = height;
-  const target = height == null ? 'auto' : String(height);
-  $$('#q-chips .opt').forEach(o => {
-    const active = fmt === 'mp3' ? o.dataset.q === 'mp3' : o.dataset.q === target;
-    o.classList.toggle('active', active);
-  });
-  updateActionLabels();
-}
-
-function setupTimeline() {
-  const d = Math.max(0, vstate.duration);
-  $('s').max = d || 1; $('e').max = d || 1;
-  $('s').value = 0; $('e').value = d || 1;
-  $('s-label').textContent = fmtDur(0);
-  $('e-label').textContent = fmtDur(d);
-  if (vstate.previewOpen) schedulePreview();
-}
-
-function updatePreviewLabels() {
-  $('s-label').textContent = fmtDur(parseFloat($('s').value));
-  $('e-label').textContent = fmtDur(parseFloat($('e').value));
-}
-
-function refreshPreview() {
-  if (!vstate.id || !vstate.previewOpen || !vstate.isYoutube) return;
-  const s = parseFloat($('s').value) || 0, e = parseFloat($('e').value) || 0;
-  $('preview').innerHTML = '<iframe src="https://www.youtube.com/embed/' + encodeURIComponent(vstate.id) +
-    '?start=' + Math.floor(s) + '&end=' + Math.ceil(e) + '&autoplay=0" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe>';
-}
-
-function schedulePreview() {
-  clearTimeout(vstate.previewTimer);
-  vstate.previewTimer = setTimeout(refreshPreview, 350);
-}
-
-function onSliderInput(isStart) {
-  if (vstate.duration <= 1) return;
-  let s = parseFloat($('s').value), e = parseFloat($('e').value);
-  if (isStart && s > e - 1) { s = Math.max(0, e - 1); $('s').value = s; }
-  if (!isStart && e < s + 1) { e = Math.min(vstate.duration, s + 1); $('e').value = e; }
-  updatePreviewLabels();
-  if (vstate.previewOpen) schedulePreview();
-}
-
-$('go').onclick = () => fetchInfo($('url').value);
-$('url').addEventListener('keydown', ev => {
-  if (ev.key === 'Enter') { ev.preventDefault(); fetchInfo($('url').value); }
-});
-$('url').addEventListener('paste', () => setTimeout(() => {
-  const u = $('url').value.trim();
-  if (u && $('meta').classList.contains('hidden')) fetchInfo(u);
-}, 300));
-$('s').oninput = () => onSliderInput(true);
-$('e').oninput = () => onSliderInput(false);
-$('preview-toggle').onclick = () => {
-  if (!vstate.id || !vstate.isYoutube) return;
-  vstate.previewOpen = !vstate.previewOpen;
-  $('preview').classList.toggle('hidden', !vstate.previewOpen);
-  $('preview-toggle').textContent = vstate.previewOpen ? 'إخفاء المعاينة' : 'عرض المعاينة';
-  if (vstate.previewOpen) refreshPreview();
-};
-$('toggle-trim').onclick = () => {
-  const block = $('range-block');
-  block.classList.toggle('hidden');
-  if (!block.classList.contains('hidden')) {
-    updatePreviewLabels();
-    if (vstate.previewOpen) schedulePreview();
-  }
-};
-
-async function startProcess(isClip) {
-  if (!vstate.id) return;
-  hideErr('err');
-  let start = null, end = null;
-  if (isClip) {
-    start = parseFloat($('s').value); end = parseFloat($('e').value);
-    if (!(end > start + 0.5)) { showErr('err', 'حدد نطاقاً صالحاً (يجب أن تكون النهاية بعد البداية).'); return; }
-  }
-  const body = {
-    url: $('url').value.trim(),
-    format: qstate.fmt,
-    quality: qstate.fmt === 'mp4' ? qstate.quality : null,
-    start, end,
-  };
-  $('dl-full').disabled = true; $('dl-clip').disabled = true;
-  $('bar').classList.remove('hidden'); $('status').classList.remove('hidden');
-  $('bar-fill').style.width = '0%';
-  $('status').textContent = 'جاري التجهيز...';
-  $('v-done').classList.add('hidden');
-  try {
-    const r = await fetch('/api/process', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    });
-    let j;
-    try { j = await r.json(); } catch (e) { j = {}; }
-    if (!r.ok) throw new Error(errText(j, 'تعذر بدء التحميل'));
-    await poll(j.task_id);
-  } catch (e) {
-    showErr('err', e.message || 'حدث خطأ غير متوقع');
-    $('bar').classList.add('hidden'); $('status').classList.add('hidden');
-  } finally {
-    $('dl-full').disabled = false; $('dl-clip').disabled = false;
-  }
-}
-$('dl-full').onclick = () => startProcess(false);
-$('dl-clip').onclick = () => startProcess(true);
-
-async function poll(tid) {
-  const labels = {
-    queued: 'في الانتظار...', downloading: 'جاري التحميل...', extracting: 'استخراج الصوت...',
-    trimming: 'جاري القص والمعالجة...', done: 'اكتمل!',
-  };
-  let failures = 0;
-  while (true) {
-    let r, j;
-    try {
-      r = await fetch('/api/status/' + tid, { cache: 'no-store' });
-      j = await r.json();
-    } catch (e) {
-      failures++;
-      if (failures > 5) throw new Error('انقطع الاتصال بالخادم، حاول مرة أخرى');
-      await new Promise(res => setTimeout(res, 1500));
-      continue;
-    }
-    failures = 0;
-    if (!r.ok) throw new Error(errText(j, 'المهمة غير موجودة'));
-    if (j.status === 'error') throw new Error(j.error || 'فشلت المعالجة');
-    const pct = Math.max(0, Math.min(100, Number(j.progress) || 0));
-    $('bar-fill').style.width = Math.round(pct) + '%';
-    $('status').textContent = (labels[j.phase] || 'جاري المعالجة...') + ' ' + Math.round(pct) + '%';
-    if (j.status === 'ready') {
-      $('bar-fill').style.width = '100%';
-      $('v-select').classList.add('hidden');
-      $('v-done').classList.remove('hidden');
-      $('download').href = j.download_url;
-      $('download').classList.remove('hidden');
-      $('download').textContent = 'تحميل الملف';
-      return;
-    }
-    await new Promise(res => setTimeout(res, 900));
-  }
-}
-
-$('again').onclick = () => {
-  $('v-done').classList.add('hidden');
-  $('v-select').classList.remove('hidden');
-  $('range-block').classList.add('hidden');
-  $('bar').classList.add('hidden'); $('status').classList.add('hidden');
-  $('preview').classList.add('hidden'); $('preview').innerHTML = '';
-  vstate.previewOpen = false;
-  $('preview-toggle').textContent = 'عرض المعاينة';
-  vstate.id = null;
-  $('meta').classList.add('hidden');
-  $('q-chips').classList.add('hidden');
-  $('url').value = ''; $('url').focus();
-  hideErr('err');
-};
-
-/* ===== أداة إزالة الخلفية ===== */
-makeDropzone('dz-bg', onBgFile);
-let bgBlob = null;
-
-async function onBgFile(file) {
-  hideErr('bg-err'); $('bg-err').classList.add('hidden');
-  $('bg-status').classList.add('hidden'); $('bg-bar').classList.add('hidden');
-  $('bg-dl').classList.add('hidden');
-  try {
-    const { blob } = await fileToImage(file);
-    bgBlob = blob;
-    $('bg-orig').src = setBlobUrl($('bg-orig'), blob);
-    $('bg-result').classList.add('hidden');
-    $('pv-bg').classList.remove('hidden');
-    $('bg-actions').classList.remove('hidden');
-  } catch (e) { showErr('bg-err', e.message); }
-}
-
-$('bg-run').onclick = async () => {
-  if (!bgBlob) return;
-  $('bg-run').disabled = true; $('bg-dl').classList.add('hidden');
-  $('bg-bar').classList.remove('hidden'); $('bg-status').classList.remove('hidden');
-  $('bg-bar-fill').style.width = '3%'; $('bg-status').textContent = 'تحميل نموذج الذكاء الاصطناعي (قد يستغرق لحظات)...';
-  hideErr('bg-err');
-  try {
-    const { removeBackground } = await import('/static/vendor/bgremoval/index.mjs');
-    const blob = await removeBackground(bgBlob, {
-      model: 'isnet_quint8',
-      output: { format: 'image/png' },
-      progress: (key, cur, total) => {
-        const pct = total ? Math.max(3, Math.round(6 + 88 * cur / total)) : 6;
-        $('bg-bar-fill').style.width = pct + '%';
-        $('bg-status').textContent = 'جاري معالجة الصورة... ' + pct + '%';
-      },
-    });
-    $('bg-bar-fill').style.width = '100%';
-    $('bg-status').textContent = 'اكتملت الإزالة!';
-    $('bg-result').src = setBlobUrl($('bg-result'), blob);
-    $('bg-result').classList.remove('hidden');
-    $('bg-dl').href = setBlobUrl($('bg-dl'), blob);
-    $('bg-dl').classList.remove('hidden');
-  } catch (e) {
-    $('bg-status').textContent = '';
-    showErr('bg-err', 'تعذرت عملية إزالة الخلفية: ' + (e.message || e));
-  } finally {
-    $('bg-run').disabled = false;
-    $('bg-bar').classList.add('hidden');
-  }
-};
-
-/* ===== أداة التكبير ===== */
-makeDropzone('dz-upscale', onUpFile);
-let upImg = null; let upScale = 4;
-
-async function onUpFile(file) {
-  $('up-err').classList.add('hidden');
-  $('up-status').classList.add('hidden'); $('up-bar').classList.add('hidden');
-  $('up-dl').classList.add('hidden');
-  try {
-    const { img, blob } = await fileToImage(file);
-    upImg = img;
-    $('up-orig').src = setBlobUrl($('up-orig'), blob);
-    $('up-result').classList.add('hidden');
-    $('scale-opts').classList.remove('hidden');
-    $('pv-upscale').classList.remove('hidden');
-    $('up-actions').classList.remove('hidden');
-  } catch (e) { showErr('up-err', e.message); }
-}
-
-$('scale-opts').onclick = ev => {
-  const el = ev.target.closest('.opt'); if (!el) return;
-  $$('#scale-opts .opt').forEach(o => o.classList.remove('active'));
-  el.classList.add('active'); upScale = parseInt(el.dataset.scale, 10);
-};
-
-$('up-run').onclick = async () => {
-  if (!upImg) return;
-  const maxSide = Math.max(upImg.naturalWidth, upImg.naturalHeight) * upScale;
-  if (maxSide > 8192) {
-    showErr('up-err', 'الصورة كبيرة جداً لهذه النسبة (' + upScale + 'x). جرّب نسبة 2x أو صورة أصغر.');
-    return;
-  }
-  $('up-run').disabled = true; $('up-dl').classList.add('hidden');
-  $('up-bar').classList.remove('hidden'); $('up-status').classList.remove('hidden');
-  $('up-bar-fill').style.width = '5%'; $('up-status').textContent = 'تحميل النموذج...';
-  hideErr('up-err');
-  try {
-    const modelPath = upScale === 4 ? '/static/vendor/upscaler/models/x4/model.json' : '/static/vendor/upscaler/models/x2/model.json';
-    let out = null; let lastErr = null;
-    const backends = typeof tf !== 'undefined' ? ['webgl', 'cpu'] : [];
-    for (const backend of backends) {
-      let upscaler = null;
-      try {
-        await tf.setBackend(backend); await tf.ready();
-        upscaler = new Upscaler({ model: { path: modelPath, scale: upScale } });
-        $('up-status').textContent = 'جاري التكبير بالذكاء الاصطناعي... (قد يستغرق بعض الوقت)';
-        $('up-bar-fill').style.width = '45%';
-        out = await upscaler.upscale(upImg);
-        await upscaler.dispose();
-        break;
-      } catch (e) {
-        lastErr = e;
-        if (upscaler) { try { await upscaler.dispose(); } catch (_) {} }
-        $('up-status').textContent = backend === 'webgl' ? 'مشكلة في تسريع الرسم، إعادة المحاولة على المعالج المركزي...' : '';
-      }
-    }
-    if (!out) throw lastErr || new Error('تعذر التكبير');
-    $('up-bar-fill').style.width = '100%';
-    $('up-status').textContent = 'اكتمل التكبير!';
-    let blob;
-    if (typeof out === 'string') blob = await (await fetch(out)).blob();
-    else if (out instanceof HTMLCanvasElement) blob = await canvasToBlob(out, 'image/png');
-    else if (out && out.toBlob) blob = await new Promise(res => out.toBlob(res, 'image/png'));
-    else throw new Error('شكل النتيجة غير مدعوم');
-    if (!blob) throw new Error('تعذر إنشاء الصورة الناتجة');
-    $('up-result').src = setBlobUrl($('up-result'), blob);
-    $('up-result').classList.remove('hidden');
-    $('up-dl').href = setBlobUrl($('up-dl'), blob);
-    $('up-dl').classList.remove('hidden');
-  } catch (e) {
-    $('up-status').textContent = '';
-    showErr('up-err', 'تعذرت عملية التكبير: ' + (e.message || e) + (typeof tf === 'undefined' ? ' (مكتبة TensorFlow.js لم تُحمّل)' : ''));
-  } finally {
-    $('up-run').disabled = false;
-    $('up-bar').classList.add('hidden');
-  }
-};
-
-/* ===== أداة تحويل الصيغ ===== */
-makeDropzone('dz-convert', onCvFile);
-let cvImg = null; let cvFmt = 'png';
-const FMT_MIME = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif' };
-
-/* بعض المتصفحات لا تدعم إخراج GIF (ترجع PNG بصمت) — نعطّل الخيار بدل إنتاج ملف خاطئ */
-$$('#fmt-opts .opt').forEach(o => {
-  const mime = FMT_MIME[o.dataset.fmt];
-  if (mime && !supportsMime(mime)) {
-    o.dataset.unsupported = '1';
-    o.classList.add('disabled');
-    o.innerHTML = o.dataset.fmt.toUpperCase() + '<small>غير مدعوم في هذا المتصفح</small>';
-  }
-});
-
-async function onCvFile(file) {
-  hideErr('cv-err');
-  $('cv-status').classList.add('hidden'); $('cv-status').textContent = '';
-  $('cv-dl').classList.add('hidden');
-  try {
-    const { img, blob } = await fileToImage(file);
-    cvImg = img;
-    $('cv-orig').src = setBlobUrl($('cv-orig'), blob);
-    $('cv-result').classList.add('hidden');
-    $('fmt-opts').classList.remove('hidden');
-    $('pv-convert').classList.remove('hidden');
-    $('cv-actions').classList.remove('hidden');
-  } catch (e) { showErr('cv-err', e.message); }
-}
-
-$('fmt-opts').onclick = ev => {
-  const el = ev.target.closest('.opt'); if (!el) return;
-  if (el.dataset.unsupported) {
-    showErr('cv-err', 'هذا المتصفح لا يدعم إخراج GIF. اختر PNG أو JPG أو WEBP.');
-    return;
-  }
-  hideErr('cv-err');
-  $$('#fmt-opts .opt').forEach(o => o.classList.remove('active'));
-  el.classList.add('active'); cvFmt = el.dataset.fmt;
-};
-
-$('cv-run').onclick = async () => {
-  if (!cvImg) return;
-  hideErr('cv-err'); $('cv-status').classList.add('hidden');
-  try {
-    const mime = FMT_MIME[cvFmt];
-    if (!mime || !supportsMime(mime)) throw new Error('هذه الصيغة غير مدعومة في متصفحك');
-    const canvas = document.createElement('canvas');
-    canvas.width = cvImg.naturalWidth; canvas.height = cvImg.naturalHeight;
-    const ctx = canvas.getContext('2d');
-    if (cvFmt === 'jpg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
-    ctx.drawImage(cvImg, 0, 0);
-    const blob = await canvasToBlob(canvas, mime, 0.92);
-    $('cv-result').src = setBlobUrl($('cv-result'), blob);
-    $('cv-result').classList.remove('hidden');
-    $('cv-dl').href = setBlobUrl($('cv-dl'), blob);
-    $('cv-dl').download = 'converted.' + cvFmt;
-    $('cv-dl').classList.remove('hidden');
-    $('cv-status').textContent = 'تم التحويل!';
-    $('cv-status').classList.remove('hidden');
-  } catch (e) { showErr('cv-err', e.message || 'تعذر التحويل'); }
-};
-
-/* ===== أداة قص الأشكال ===== */
-makeDropzone('dz-crop', onCrFile);
-let crImg = null; let crShape = 'circle';
-
-async function onCrFile(file) {
-  hideErr('cr-err');
-  $('cr-status').classList.add('hidden'); $('cr-status').textContent = '';
-  $('cr-dl').classList.add('hidden');
-  try {
-    const { img, blob } = await fileToImage(file);
-    crImg = img;
-    $('cr-orig').src = setBlobUrl($('cr-orig'), blob);
-    $('cr-result').classList.add('hidden');
-    $('shape-opts').classList.remove('hidden');
-    $('pv-crop').classList.remove('hidden');
-    $('cr-actions').classList.remove('hidden');
-  } catch (e) { showErr('cr-err', e.message); }
-}
-
-$('shape-opts').onclick = ev => {
-  const el = ev.target.closest('.opt'); if (!el) return;
-  $$('#shape-opts .opt').forEach(o => o.classList.remove('active'));
-  el.classList.add('active'); crShape = el.dataset.shape;
-};
-
-function traceShape(ctx, cx, cy, r, shape) {
-  ctx.beginPath();
-  if (shape === 'circle') { ctx.arc(cx, cy, r, 0, Math.PI * 2); }
-  else if (shape === 'triangle') { ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r * 0.87, cy + r * 0.62); ctx.lineTo(cx - r * 0.87, cy + r * 0.62); ctx.closePath(); }
-  else if (shape === 'heart') {
-    ctx.moveTo(cx, cy + r * 0.85);
-    ctx.bezierCurveTo(cx - r * 1.3, cy - r * 0.1, cx - r * 0.55, cy - r * 0.85, cx, cy - r * 0.15);
-    ctx.bezierCurveTo(cx + r * 0.55, cy - r * 0.85, cx + r * 1.3, cy - r * 0.1, cx, cy + r * 0.85);
-    ctx.closePath();
-  }
-  else if (shape === 'star') {
-    for (let i = 0; i < 10; i++) {
-      const rad = i % 2 === 0 ? r : r * 0.45;
-      const a = -Math.PI / 2 + i * Math.PI / 5;
-      const x = cx + rad * Math.cos(a), y = cy + rad * Math.sin(a);
-      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-    }
-    ctx.closePath();
-  }
-  else if (shape === 'hexagon') {
-    for (let i = 0; i < 6; i++) {
-      const a = Math.PI / 6 + i * Math.PI / 3;
-      const x = cx + r * Math.cos(a), y = cy + r * Math.sin(a);
-      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-    }
-    ctx.closePath();
-  }
-}
-
-$('cr-run').onclick = async () => {
-  if (!crImg) return;
-  hideErr('cr-err'); $('cr-status').classList.add('hidden');
-  try {
-    const S = Math.min(crImg.naturalWidth, crImg.naturalHeight);
-    const canvas = document.createElement('canvas');
-    canvas.width = S; canvas.height = S;
-    const ctx = canvas.getContext('2d');
-    const sx = (crImg.naturalWidth - S) / 2, sy = (crImg.naturalHeight - S) / 2;
-    traceShape(ctx, S / 2, S / 2, S * 0.48, crShape);
-    ctx.clip();
-    ctx.drawImage(crImg, sx, sy, S, S, 0, 0, S, S);
-    const blob = await canvasToBlob(canvas, 'image/png');
-    $('cr-result').src = setBlobUrl($('cr-result'), blob);
-    $('cr-result').classList.remove('hidden');
-    $('cr-dl').href = setBlobUrl($('cr-dl'), blob);
-    $('cr-dl').classList.remove('hidden');
-    $('cr-status').textContent = 'تم القص!';
-    $('cr-status').classList.remove('hidden');
-  } catch (e) { showErr('cr-err', e.message || 'تعذر القص'); }
-};
-
-/* ===== صفحة التواصل ===== */
-$('contact-form').addEventListener('submit', async ev => {
-  ev.preventDefault();
-  hideErr('c-err'); $('c-status').classList.add('hidden');
-  const name = $('c-name').value.trim(), email = $('c-email').value.trim(), message = $('c-msg').value.trim();
-  if (!name || !message) { showErr('c-err', 'الاسم والرسالة مطلوبان'); return; }
-  const btn = $('contact-form').querySelector('button[type=submit]');
-  btn.disabled = true;
-  $('c-spin').classList.remove('hidden');
-  try {
-    const r = await fetch('/api/contact', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, email, message }),
-    });
-    let j;
-    try { j = await r.json(); } catch (e) { j = {}; }
-    if (!r.ok) throw new Error(errText(j, 'تعذر إرسال الرسالة'));
-    $('contact-form').reset();
-    $('c-status').textContent = 'تم إرسال رسالتك بنجاح، شكراً لك!';
-    $('c-status').classList.remove('hidden');
-  } catch (e) {
-    showErr('c-err', e.message || 'تعذر إرسال الرسالة');
-  } finally {
-    btn.disabled = false;
-    $('c-spin').classList.add('hidden');
-  }
-});
-</script>
+<script src="/static/js/app.js" defer></script>
 </body>
 </html>

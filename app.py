@@ -21,7 +21,7 @@ from starlette.responses import RedirectResponse
 from pydantic import BaseModel
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-log = logging.getLogger("ytsite")
+log = logging.getLogger("vlclip")
 
 BASE_DIR = Path(__file__).resolve().parent
 DOWNLOAD_DIR = BASE_DIR / "downloads"
@@ -62,13 +62,18 @@ SUPPORTED_HOSTS = YOUTUBE_HOSTS | {
 }
 SUPPORTED_SITES_AR = "يوتيوب، إنستغرام، تيك توك، فيسبوك، X (تويتر)، سناب شات، ريديت، بينترست، فيميو، ديلي موشن، تويتش"
 
-app = FastAPI(title="yt-clip", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="VL CLIP", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 @app.get("/", include_in_schema=False)
 def index():
     return RedirectResponse("/static/index.html")
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    return RedirectResponse("/static/img/favicon.svg")
 
 
 @app.get("/api/health")

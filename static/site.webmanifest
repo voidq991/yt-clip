@@ -1,0 +1,15 @@
+{
+  "name": "VL CLIP — تحميل المقاطع وأدوات الصور",
+  "short_name": "VL CLIP",
+  "description": "حمّل واقصِ المقاطع من يوتيوب وإنستغرام وتيك توك وفيسبوك وغيرها، وأدوات صور تعمل بالكامل في متصفحك.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#06050c",
+  "theme_color": "#06050c",
+  "icons": [
+    { "src": "/static/img/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

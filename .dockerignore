@@ -3,5 +3,9 @@ data
 node_modules
 __pycache__
 *.pyc
+*.pyo
 .git
 .gitignore
+.env
+cookies.txt
+README.md

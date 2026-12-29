@@ -1,15 +1,14 @@
-import datetime
 import base64
-import hashlib
+import datetime
 import json
 import logging
 import os
 import re
 import shutil
 import subprocess
-import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
@@ -31,7 +30,39 @@ DATA_DIR = BASE_DIR / "data"
 DOWNLOAD_DIR.mkdir(exist_ok=True)
 DATA_DIR.mkdir(exist_ok=True)
 
-app = FastAPI(title="yt-clip")
+TASK_TTL_SECONDS = 60 * 60          # keep finished/failed task files for 1 hour
+MAX_CONCURRENT_TASKS = 3            # protect the server from too many parallel ffmpeg/yt-dlp jobs
+MAX_URL_LENGTH = 2048
+MAX_QUALITY = 4320
+MEDIA_EXTS = (".mp4", ".webm", ".mkv", ".m4a", ".mp3", ".opus", ".mov")
+YOUTUBE_HOSTS = {
+    "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com",
+    "youtu.be", "www.youtu.be", "youtube-nocookie.com", "www.youtube-nocookie.com",
+}
+SUPPORTED_HOSTS = YOUTUBE_HOSTS | {
+    # Instagram
+    "instagram.com", "www.instagram.com", "m.instagram.com", "instagr.am", "www.instagr.am",
+    # TikTok
+    "tiktok.com", "www.tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com",
+    # Facebook
+    "facebook.com", "www.facebook.com", "m.facebook.com", "web.facebook.com",
+    "mbasic.facebook.com", "fb.watch", "fb.com", "www.fb.com",
+    # X / Twitter
+    "twitter.com", "www.twitter.com", "mobile.twitter.com", "x.com", "www.x.com", "mobile.x.com", "t.co",
+    # Snapchat
+    "snapchat.com", "www.snapchat.com", "story.snapchat.com",
+    # Reddit
+    "reddit.com", "www.reddit.com", "old.reddit.com", "m.reddit.com", "redd.it",
+    # Pinterest
+    "pinterest.com", "www.pinterest.com", "pin.it",
+    # Vimeo / Dailymotion / Twitch
+    "vimeo.com", "www.vimeo.com", "player.vimeo.com",
+    "dailymotion.com", "www.dailymotion.com", "dai.ly",
+    "twitch.tv", "www.twitch.tv", "clips.twitch.tv", "m.twitch.tv",
+}
+SUPPORTED_SITES_AR = "يوتيوب، إنستغرام، تيك توك، فيسبوك، X (تويتر)، سناب شات، ريديت، بينترست، فيميو، ديلي موشن، تويتش"
+
+app = FastAPI(title="yt-clip", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
@@ -40,224 +71,130 @@ def index():
     return RedirectResponse("/static/index.html")
 
 
-class ContactReq(BaseModel):
-    name: str
-    email: str = ""
-    message: str
-
-
-@app.post("/api/contact")
-def api_contact(req: ContactReq):
-    name = req.name.strip()
-    email = req.email.strip()
-    message = req.message.strip()
-    if not name or not message:
-        raise HTTPException(status_code=400, detail="الاسم والرسالة مطلوبان")
-    if len(message) > 5000:
-        raise HTTPException(status_code=400, detail="الرسالة طويلة جداً")
-    entry = {
-        "name": name, "email": email, "message": message,
-        "at": datetime.datetime.now().isoformat(timespec="seconds"),
-    }
-    path = DATA_DIR / "messages.json"
-    try:
-        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
-    except json.JSONDecodeError:
-        data = []
-    data.append(entry)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    log.info("contact message from %s (%s)", name, email or "-")
+@app.get("/api/health")
+def api_health():
     return {"ok": True}
 
 
-def find_ffmpeg() -> str:
+def _find_ffmpeg() -> str | None:
     exe = shutil.which("ffmpeg")
     if exe:
         return exe
     wg = Path.home() / "AppData/Local/Microsoft/WinGet/Packages"
     for p in sorted(wg.glob("Gyan.FFmpeg*/**/ffmpeg.exe"), reverse=True):
         return str(p)
-    raise RuntimeError("ffmpeg not found")
+    return None
 
 
-FFMPEG = find_ffmpeg()
-os.environ["PATH"] = str(Path(FFMPEG).parent) + os.pathsep + os.environ.get("PATH", "")
-log.info("ffmpeg: %s", FFMPEG)
+_ffmpeg_lock = threading.Lock()
+_ffmpeg_path: str | None = None
+_ffmpeg_checked = False
 
 
-def safe_name(title: str, max_len: int = 60) -> str:
-    clean = re.sub(r"[^\w\s\u0600-\u06FF-]", "", title)
-    clean = re.sub(r"\s+", "_", clean).strip("_")
-    return (clean or "video")[:max_len]
+def get_ffmpeg() -> str:
+    """Locate ffmpeg lazily so the site still works (info/images/contact) if it is missing."""
+    global _ffmpeg_path, _ffmpeg_checked
+    with _ffmpeg_lock:
+        if not _ffmpeg_checked:
+            _ffmpeg_path = _find_ffmpeg()
+            _ffmpeg_checked = True
+            if _ffmpeg_path:
+                os.environ["PATH"] = str(Path(_ffmpeg_path).parent) + os.pathsep + os.environ.get("PATH", "")
+                log.info("ffmpeg: %s", _ffmpeg_path)
+            else:
+                log.warning("ffmpeg not found in PATH or WinGet packages")
+        if not _ffmpeg_path:
+            raise RuntimeError("ffmpeg غير متوفر على الخادم")
+        return _ffmpeg_path
 
 
-class TaskStore:
-    def __init__(self) -> None:
-        self._tasks: dict[str, dict] = {}
-        self._lock = threading.Lock()
+# ---------------------------------------------------------------- cookies ---
 
-    def create(self) -> str:
-        tid = uuid.uuid4().hex[:12]
-        with self._lock:
-            self._tasks[tid] = {
-                "id": tid, "status": "queued", "phase": "queued",
-                "progress": 0, "error": None, "filename": None,
-            }
-        return tid
-
-    def get(self, tid: str) -> dict | None:
-        with self._lock:
-            return self._tasks.get(tid)
-
-    def update(self, tid: str, **kwargs) -> None:
-        with self._lock:
-            if tid in self._tasks:
-                self._tasks[tid].update(kwargs)
-
-    def pop(self, tid: str) -> dict | None:
-        with self._lock:
-            return self._tasks.pop(tid, None)
-
-
-store = TaskStore()
-
-
-class InfoReq(BaseModel):
-    url: str
-
-
-class ProcessReq(BaseModel):
-    url: str
-    format: str = "mp4"
-    quality: int | None = None
-    start: float | None = None
-    end: float | None = None
-
-
-COOKIES_FILE = BASE_DIR / "cookies.txt"
-COOKIES_URL = "https://raw.githubusercontent.com/laminieyt54-afk/yt-clip/main/cookies.txt"
-COOKIES_API = "https://api.github.com/repos/laminieyt54-afk/yt-clip/contents/cookies.txt?ref=main"
-COOKIES_JSDELIVR = "https://cdn.jsdelivr.net/gh/laminieyt54-afk/yt-clip@f4ec28a329af22424d9051046f83d9c1b7b77edd/cookies.txt"
-COOKIES_BLOB_SHA = "3cf1c75e5f2e53e879a29049f7ae803a79a19050"
-COOKIES_BLOB_API = f"https://api.github.com/repos/laminieyt54-afk/yt-clip/git/blobs/{COOKIES_BLOB_SHA}"
-_cookies_lock = threading.Lock()
-_cookies_last_fetch = 0.0
-_cookies_fetched_at = None
-_cookies_source = None
-
-
-def _has_account_cookies(data: bytes) -> bool:
+def _looks_like_netscape(data: bytes) -> bool:
+    if not data:
+        return False
+    if data.lstrip().startswith(b"# Netscape") or data.lstrip().startswith(b"# HTTP Cookie File"):
+        return True
     for line in data.split(b"\n"):
         parts = line.split(b"\t")
-        if len(parts) >= 6 and parts[0] and not parts[0].startswith(b"#") and parts[5] in (b"SID", b"HSID"):
+        if len(parts) >= 7 and parts[0] and not parts[0].startswith(b"#") and b"youtube" in parts[0]:
             return True
     return False
 
 
-def _fetch_cookies_data() -> bytes | None:
-    nonce = uuid.uuid4().hex[:12]
-    sources = [
-        ("jsdelivr", COOKIES_JSDELIVR, {"User-Agent": "yt-clip/1.0"}),
-        ("blob", COOKIES_BLOB_API, {"Accept": "application/vnd.github+json", "User-Agent": "yt-clip/1.0"}),
-        ("api", f"{COOKIES_API}&v={nonce}", {"Accept": "application/vnd.github.raw", "User-Agent": "yt-clip/1.0"}),
-        ("raw", f"{COOKIES_URL}?v={nonce}", {"User-Agent": "yt-clip/1.0"}),
+def _resolve_cookies_file() -> str | None:
+    """Cookies are optional. Prefer env-provided content, then secret file, then local cookies.txt."""
+    env_content = os.environ.get("YT_COOKIES", "").strip()
+    if env_content:
+        raw = env_content.encode("utf-8")
+        if not _looks_like_netscape(raw):
+            try:
+                decoded = base64.b64decode(env_content)
+                if _looks_like_netscape(decoded):
+                    raw = decoded
+            except Exception:
+                pass
+        if _looks_like_netscape(raw):
+            target = DATA_DIR / "cookies.env.txt"
+            target.write_bytes(raw)
+            return str(target)
+        log.warning("YT_COOKIES does not contain a valid Netscape cookies file")
+
+    candidates = [
+        os.environ.get("YT_COOKIES_FILE"),
+        "/etc/secrets/cookies.txt",
+        str(BASE_DIR / "cookies.txt"),
     ]
-    for name, url, headers in sources:
+    for candidate in candidates:
+        if not candidate:
+            continue
+        path = Path(candidate)
         try:
-            req = urllib.request.Request(url, headers=headers)
-            data = urllib.request.urlopen(req, timeout=25).read()
-            if name == "blob":
-                payload = json.loads(data)
-                data = base64.b64decode(payload["content"].replace("\n", ""))
-            if data.startswith(b"# Netscape") and _has_account_cookies(data):
-                return data
-            log.warning("cookies source %s returned invalid set (%d bytes)", name, len(data))
-        except Exception as exc:
-            log.warning("cookies source %s failed: %s", name, exc)
+            if path.is_file() and _looks_like_netscape(path.read_bytes()):
+                return str(path)
+        except OSError:
+            continue
     return None
 
 
-def _refresh_cookies() -> None:
-    global _cookies_last_fetch, _cookies_fetched_at, _cookies_source
+COOKIES_FILE = _resolve_cookies_file()
+if COOKIES_FILE:
+    log.info("cookies: %s", COOKIES_FILE)
+else:
+    log.info("cookies: none (running without account cookies)")
+
+
+# ------------------------------------------------------------- yt-dlp glue ---
+
+POT_URL = os.environ.get("POT_URL", "http://127.0.0.1:4416").rstrip("/")
+_pot_lock = threading.Lock()
+_pot_state: dict = {"checked_at": 0.0, "available": False}
+
+
+def _pot_available() -> bool:
     now = time.time()
-    with _cookies_lock:
-        if now - _cookies_last_fetch < 60:
-            return
-        try:
-            data = _fetch_cookies_data()
-            if data:
-                COOKIES_FILE.write_bytes(data)
-                _cookies_fetched_at = datetime.datetime.now().isoformat(timespec="seconds")
-                _cookies_source = "github"
-                log.info("cookies refreshed (%d bytes)", len(data))
-            else:
-                log.warning("no valid cookies source available")
-        finally:
-            _cookies_last_fetch = now
-
-
-def _ydl_base() -> dict:
-    opts = {
-        "quiet": True,
-        "no_warnings": True,
-        "noplaylist": True,
-        "merge_output_format": "mp4",
-        "outtmpl": str(DOWNLOAD_DIR / "%(id)s" / "%(id)s.%(ext)s"),
-        "ffmpeg_location": str(Path(FFMPEG).parent),
-        "remote_components": ["ejs:github"],
-    }
-    if COOKIES_FILE.is_file():
-        opts["cookiefile"] = str(COOKIES_FILE)
-    return opts
-
-
-def _is_bot_block(msg: str) -> bool:
-    m = (msg or "").lower()
-    return "sign in to confirm" in m or "not a bot" in m or "bot check" in m
-
-
-ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
-
-
-def _clean(msg: str) -> str:
-    return ANSI_RE.sub("", msg or "").strip()
-
-
-def _extract(url: str, download: bool, opts: dict):
-    _refresh_cookies()
-    with yt_dlp.YoutubeDL({**_ydl_base(), **opts}) as ydl:
-        return ydl.extract_info(url, download=download)
-
-
-def _format_catalog(info: dict) -> dict:
-    heights: dict[int, dict] = {}
-    for f in info.get("formats") or []:
-        v = f.get("vcodec")
-        h = f.get("height")
-        if not h or not v or v == "none" or f.get("ext") not in ("mp4", "webm", "mkv"):
-            continue
-        cur = heights.get(h)
-        if cur is None or (f.get("ext") == "mp4" and cur["ext"] != "mp4"):
-            heights[h] = {"height": h, "fps": f.get("fps"), "ext": f.get("ext")}
-    audio = any(
-        f.get("vcodec") in ("none", None) and f.get("acodec") not in ("none", None)
-        for f in info.get("formats") or []
-    )
-    return {"video": sorted(heights.values(), key=lambda x: -x["height"]), "audio": audio}
-
-
-def _extract_video_id(url: str) -> str | None:
-    m = re.search(r"[?&]v=([\w-]{11})", url) or re.search(r"youtu\.be/([\w-]{11})", url)
-    if not m:
-        m = re.search(r"/(?:shorts|embed|live)/([\w-]{11})", url)
-    return m.group(1) if m else None
+    with _pot_lock:
+        if now - _pot_state["checked_at"] < 30:
+            return bool(_pot_state["available"])
+    available = False
+    try:
+        with urllib.request.urlopen(f"{POT_URL}/ping", timeout=2) as resp:
+            available = resp.status == 200
+    except Exception:
+        available = False
+    with _pot_lock:
+        _pot_state["checked_at"] = now
+        _pot_state["available"] = available
+    return available
 
 
 def _generate_po_token(video_id: str) -> str | None:
+    if not _pot_available():
+        return None
     try:
         body = json.dumps({"content_binding": video_id}).encode("utf-8")
         req = urllib.request.Request(
-            "http://127.0.0.1:4416/get_pot", data=body,
+            f"{POT_URL}/get_pot", data=body,
             headers={"Content-Type": "application/json"}, method="POST",
         )
         with urllib.request.urlopen(req, timeout=30) as resp:
@@ -271,7 +208,75 @@ def _generate_po_token(video_id: str) -> str | None:
         return None
 
 
+def _ydl_base() -> dict:
+    opts: dict = {
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+        "merge_output_format": "mp4",
+        "outtmpl": str(DOWNLOAD_DIR / "%(id)s" / "%(id)s.%(ext)s"),
+        "remote_components": ["ejs:github"],
+    }
+    ffmpeg = _find_ffmpeg()
+    if ffmpeg:
+        opts["ffmpeg_location"] = str(Path(ffmpeg).parent)
+    if COOKIES_FILE:
+        opts["cookiefile"] = COOKIES_FILE
+    return opts
+
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _clean(msg: str) -> str:
+    return ANSI_RE.sub("", msg or "").strip()
+
+
+def _is_bot_block(msg: str) -> bool:
+    m = (msg or "").lower()
+    return "sign in to confirm" in m or "not a bot" in m or "bot check" in m
+
+
+def _friendly_error(exc: Exception) -> str:
+    msg = _clean(str(exc))
+    msg = re.sub(r"^ERROR:\s*", "", msg)
+    if _is_bot_block(msg):
+        return "يوتيوب رفض الطلب (تحقق بشري). حاول مرة أخرى بعد قليل أو جرّب فيديو آخر."
+    lower = msg.lower()
+    if "private video" in lower:
+        return "الفيديو خاص ولا يمكن تحميله."
+    if "no video found" in lower or "no media found" in lower:
+        return "لم يتم العثور على فيديو في هذا الرابط (قد يكون خاصاً أو محذوفاً أو يتطلب تسجيل الدخول)."
+    if "unavailable" in lower or "removed" in lower or "does not exist" in lower:
+        return "الفيديو غير متاح (ربما محذوف أو خاص)."
+    if "login required" in lower or "sign in" in lower or "logged-in" in lower or "cookies" in lower or "login" in lower:
+        return "هذا المحتوى يتطلب تسجيل الدخول. جرّب رابطاً عاماً أو أضف كوكيز الحساب على الخادم."
+    if "unsupported url" in lower:
+        return "الموقع غير مدعوم أو الرابط غير صحيح."
+    if "403" in lower or "forbidden" in lower:
+        return "الموقع رفض الطلب (403). حاول مرة أخرى بعد قليل أو جرّب رابطاً آخر."
+    if "age" in lower and "confirm" in lower:
+        return "الفيديو مقيّد بالعمر ويتطلب تسجيل الدخول."
+    return msg[:500]
+
+
+def _extract_video_id(url: str) -> str | None:
+    m = re.search(r"[?&]v=([\w-]{11})", url) or re.search(r"youtu\.be/([\w-]{11})", url)
+    if not m:
+        m = re.search(r"/(?:shorts|embed|live)/([\w-]{11})", url)
+    return m.group(1) if m else None
+
+
+def _is_youtube_url(url: str) -> bool:
+    try:
+        return (urllib.parse.urlparse(url).hostname or "").lower() in YOUTUBE_HOSTS
+    except ValueError:
+        return False
+
+
 def _client_fallbacks(url: str) -> list[dict | None]:
+    if not _is_youtube_url(url):
+        return [None]
     attempts: list[dict | None] = [None]
     video_id = _extract_video_id(url)
     token = _generate_po_token(video_id) if video_id else None
@@ -289,8 +294,13 @@ def _client_fallbacks(url: str) -> list[dict | None]:
     return attempts
 
 
+def _extract(url: str, download: bool, opts: dict):
+    with yt_dlp.YoutubeDL({**_ydl_base(), **opts}) as ydl:
+        return ydl.extract_info(url, download=download)
+
+
 def _extract_with_fallback(url: str, download: bool, opts: dict):
-    last = None
+    last: Exception | None = None
     for client_opts in _client_fallbacks(url):
         try:
             merged = {**opts}
@@ -301,196 +311,11 @@ def _extract_with_fallback(url: str, download: bool, opts: dict):
             last = exc
             if not _is_bot_block(_clean(str(exc))):
                 raise
-    raise last
-
-
-class DebugReq(BaseModel):
-    url: str
-    client: str | None = None
-
-
-class FetchReq(BaseModel):
-    url: str
-
-
-@app.post("/api/fetchcheck")
-def api_fetchcheck(req: FetchReq):
-    try:
-        r = urllib.request.urlopen(
-            urllib.request.Request(req.url, headers={"User-Agent": "yt-clip/1.0"}),
-            timeout=25,
-        )
-        data = r.read()
-        head = data[:120].decode("utf-8", errors="replace")
-        return {
-            "url": req.url,
-            "bytes": len(data),
-            "head": head,
-            "has_sid": b"\tSID\t" in data,
-            "has_hsid": b"\tHSID\t" in data,
-        }
-    except Exception as exc:
-        return {"url": req.url, "error": str(exc)}
-
-
-@app.get("/api/potcheck")
-def api_potcheck(client: str | None = None, mode: str = "plain", use_cookies: int = 1, video: str = "ZublqaW3R8Y"):
-    client = client or "web_safari"
-    results: dict = {"client": client, "mode": mode, "use_cookies": bool(use_cookies)}
-    token = None
-    try:
-        payload: dict = {"content_binding": video}
-        if mode in ("noinnertube",):
-            payload["disable_innertube"] = True
-        body = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(
-            "http://127.0.0.1:4416/get_pot", data=body,
-            headers={"Content-Type": "application/json"}, method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            data = json.loads(resp.read().decode("utf-8", errors="replace"))
-        token = data.get("poToken")
-        results["pot_direct"] = "ok" if token else "no token"
-    except Exception as exc:
-        results["pot_direct"] = f"error: {exc}"
-    args = [f"youtube:player_client={client}"]
-    if token:
-        args.append(f"youtube:po_token={client}.gvs+{token}")
-    if mode in ("noinnertube",):
-        args.append("youtubepot-bgutilhttp:disable_innertube=1")
-    cmd = [
-        sys.executable, "-m", "yt_dlp", "-v", "--skip-download",
-        "-o", "NUL" if os.name == "nt" else "/dev/null",
-        "--extractor-args", ";".join(args),
-        f"https://www.youtube.com/watch?v={video}",
-    ]
-    if use_cookies and COOKIES_FILE.is_file():
-        cmd.insert(7, "--cookies")
-        cmd.insert(8, str(COOKIES_FILE))
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=150)
-    except Exception as exc:
-        return {**results, "ok": False, "error": f"run failed: {exc}"}
-    out = r.stdout + r.stderr
-    lines = [
-        line for line in out.splitlines()
-        if any(p in line for p in (
-            "PO Token Providers", "Generating a", "Retrieved a", "from config",
-            "Sign in to confirm", "Missing required", "ERROR",
-        ))
-    ]
-    results["returncode"] = r.returncode
-    results["lines"] = lines[-30:]
-    results["ok"] = "Sign in to confirm" not in out and "ERROR" not in out
-    return results
-
-
-@app.get("/api/diag")
-def api_diag():
-    info = {}
-    info["build"] = "v13-pot"
-    info["cookies_exists"] = COOKIES_FILE.is_file()
-    info["cookies_bytes"] = COOKIES_FILE.stat().st_size if COOKIES_FILE.is_file() else None
-    info["cookies_sha"] = (
-        hashlib.sha256(COOKIES_FILE.read_bytes()).hexdigest()[:16]
-        if COOKIES_FILE.is_file() else None
-    )
-    if COOKIES_FILE.is_file():
-        names = []
-        for line in COOKIES_FILE.read_text(encoding="utf-8", errors="ignore").splitlines():
-            parts = line.split("\t")
-            if len(parts) >= 6 and parts[0].strip() and not parts[0].startswith("#"):
-                names.append(parts[5])
-        info["cookies_count"] = len(names)
-        info["cookies_names"] = names
-    info["cookies_fetched_at"] = _cookies_fetched_at
-    info["cookies_source"] = _cookies_source
-    info["cookies_blob_sha"] = COOKIES_BLOB_SHA
-    info["has_account_cookies"] = COOKIES_FILE.is_file() and (
-        b"\tSID\t" in COOKIES_FILE.read_bytes() or b"\tHSID\t" in COOKIES_FILE.read_bytes()
-    )
-    try:
-        r = subprocess.run(["deno", "--version"], capture_output=True, text=True, timeout=15)
-        info["deno"] = r.stdout.splitlines()[0] if r.returncode == 0 else r.stderr[:120]
-    except Exception as exc:
-        info["deno"] = f"err: {exc}"
-    try:
-        from yt_dlp.version import __version__
-        info["ytdlp"] = __version__
-    except Exception:
-        info["ytdlp"] = "?"
-    info["pot_bin"] = shutil.which("bgutil-pot")
-    try:
-        r = urllib.request.urlopen("http://127.0.0.1:4416/ping", timeout=5)
-        info["pot_ping"] = r.read().decode("utf-8", errors="replace")
-    except Exception as exc:
-        info["pot_ping"] = f"err: {exc}"
-    info["pot_plugin"] = Path(
-        "/usr/local/lib/python3.12/site-packages/yt_dlp_plugins/extractor/getpot_bgutil_http.py"
-    ).is_file()
-    return info
-
-
-@app.post("/api/debug")
-def api_debug(req: DebugReq):
-    opts = {"format": "best"}
-    if req.client:
-        opts["extractor_args"] = {"youtube": {"player_client": [req.client]}}
-    try:
-        info = _extract(req.url, False, opts)
-        q = _format_catalog(info)
-        return {
-            "ok": True,
-            "title": info.get("title"),
-            "heights": [x["height"] for x in q["video"]],
-            "audio": q["audio"],
-        }
-    except Exception as exc:
-        return {"ok": False, "error": _clean(str(exc))}
-
-
-@app.post("/api/info")
-def api_info(req: InfoReq):
-    try:
-        info = _extract_with_fallback(req.url, download=False, opts={"format": "best"})
-    except Exception as exc:
-        log.error("info failed: %s", exc)
-        raise HTTPException(status_code=400, detail=f"تعذر قراءة الفيديو: {_clean(str(exc))}")
-    return {
-        "id": info.get("id"),
-        "title": info.get("title"),
-        "duration": info.get("duration") or 0,
-        "thumbnail": info.get("thumbnail"),
-        "webpage_url": info.get("webpage_url"),
-        "qualities": _format_catalog(info),
-    }
-
-
-def _run_ffmpeg(args: list[str], tid: str) -> None:
-    log.info("ffmpeg %s", " ".join(args))
-    proc = subprocess.run(
-        [FFMPEG, "-y", *args], capture_output=True, text=True,
-    )
-    if proc.returncode != 0:
-        log.error("ffmpeg stderr: %s", proc.stderr[-2000:])
-        raise RuntimeError(f"فشل معالجة الفيديو (ffmpeg)")
-
-
-def _progress_hook(tid: str, phase: str):
-    def hook(d: dict) -> None:
-        if d.get("status") == "downloading":
-            total = d.get("total_bytes") or d.get("total_bytes_estimate")
-            if total:
-                pct = min(90.0, 100.0 * d.get("downloaded_bytes", 0) / total)
-                store.update(tid, progress=pct)
-        elif d.get("status") == "finished":
-            store.update(tid, progress=90.0, phase=phase)
-    return hook
+    raise last if last else RuntimeError("تعذر جلب الفيديو")
 
 
 def _ydl_download(base: dict, dl_opts: dict, url: str) -> None:
-    _refresh_cookies()
-    last = None
+    last: Exception | None = None
     for client_opts in _client_fallbacks(url):
         try:
             merged = {**dl_opts}
@@ -503,124 +328,409 @@ def _ydl_download(base: dict, dl_opts: dict, url: str) -> None:
             last = exc
             if not _is_bot_block(_clean(str(exc))):
                 raise
-    raise last
+    raise last if last else RuntimeError("تعذر تحميل الفيديو")
+
+
+# -------------------------------------------------------------- validation ---
+
+def validate_url(url: str) -> str:
+    """Validate that the URL belongs to a supported social-media site (blocks SSRF to arbitrary hosts)."""
+    url = (url or "").strip()
+    if not url or len(url) > MAX_URL_LENGTH:
+        raise HTTPException(status_code=400, detail="الرابط غير صالح")
+    try:
+        parsed = urllib.parse.urlparse(url)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="الرابط غير صالح")
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme not in ("http", "https") or host not in SUPPORTED_HOSTS:
+        raise HTTPException(status_code=400, detail=f"الرابط غير مدعوم. المواقع المدعومة: {SUPPORTED_SITES_AR}")
+    return url
+
+
+def _format_catalog(info: dict) -> dict:
+    formats = info.get("formats") or []
+    heights: dict[int, dict] = {}
+    for f in formats:
+        v = f.get("vcodec")
+        h = f.get("height")
+        if not h or not v or v == "none":
+            continue
+        if f.get("ext") not in ("mp4", "webm", "mkv", "mov"):
+            continue
+        cur = heights.get(h)
+        if cur is None or (f.get("ext") == "mp4" and cur["ext"] != "mp4") or (
+            f.get("ext") == cur["ext"] and (f.get("fps") or 0) > (cur.get("fps") or 0)
+        ):
+            heights[h] = {"height": h, "fps": f.get("fps"), "ext": f.get("ext")}
+    # Show MP3 only when at least one format actually has an audio stream.
+    # (e.g. anonymous Instagram often returns silent video-only formats; adding cookies may expose audio)
+    audio = any(f.get("acodec") != "none" for f in formats) if formats else False
+    return {"video": sorted(heights.values(), key=lambda x: -x["height"]), "audio": audio}
+
+
+def safe_name(title: str, max_len: int = 80) -> str:
+    clean = re.sub(r"[^\w\s\u0600-\u06FF-]", "", title or "")
+    clean = re.sub(r"\s+", "_", clean).strip("_. ")
+    if not clean:
+        clean = "video"
+    if clean.upper() in {"CON", "PRN", "AUX", "NUL"} or re.fullmatch(r"(COM|LPT)\d", clean.upper()):
+        clean = f"video_{clean}"
+    return clean[:max_len]
+
+
+# ------------------------------------------------------------------- tasks ---
+
+class TaskStore:
+    def __init__(self) -> None:
+        self._tasks: dict[str, dict] = {}
+        self._lock = threading.Lock()
+
+    def create(self) -> str:
+        tid = uuid.uuid4().hex[:12]
+        now = time.time()
+        with self._lock:
+            self._tasks[tid] = {
+                "id": tid, "status": "queued", "phase": "queued",
+                "progress": 0.0, "error": None, "filename": None,
+                "_created": now, "_updated": now,
+            }
+        return tid
+
+    def get(self, tid: str) -> dict | None:
+        with self._lock:
+            task = self._tasks.get(tid)
+            return dict(task) if task is not None else None
+
+    def update(self, tid: str, **kwargs) -> None:
+        with self._lock:
+            if tid in self._tasks:
+                self._tasks[tid].update(kwargs)
+                self._tasks[tid]["_updated"] = time.time()
+
+    def cleanup(self, ttl: float = TASK_TTL_SECONDS) -> None:
+        now = time.time()
+        expired: list[str] = []
+        with self._lock:
+            for tid, task in self._tasks.items():
+                if now - task["_updated"] > ttl:
+                    expired.append(tid)
+            for tid in expired:
+                self._tasks.pop(tid, None)
+        for tid in expired:
+            shutil.rmtree(DOWNLOAD_DIR / tid, ignore_errors=True)
+            log.info("task %s expired and removed", tid)
+
+    def public(self, tid: str) -> dict | None:
+        task = self.get(tid)
+        if task is None:
+            return None
+        return {k: v for k, v in task.items() if not k.startswith("_")}
+
+
+store = TaskStore()
+
+
+def _cleanup_stale_downloads() -> None:
+    # In-memory tasks do not survive a restart, so old folders are always leftovers.
+    for child in DOWNLOAD_DIR.iterdir():
+        if child.is_dir():
+            shutil.rmtree(child, ignore_errors=True)
+        else:
+            child.unlink(missing_ok=True)
+
+
+_cleanup_stale_downloads()
+_job_slots = threading.BoundedSemaphore(MAX_CONCURRENT_TASKS)
+
+
+# --------------------------------------------------------------- API models ---
+
+class ContactReq(BaseModel):
+    name: str
+    email: str = ""
+    message: str
+
+
+class InfoReq(BaseModel):
+    url: str
+
+
+class ProcessReq(BaseModel):
+    url: str
+    format: str = "mp4"
+    quality: int | None = None
+    start: float | None = None
+    end: float | None = None
+
+
+_contact_lock = threading.Lock()
+
+
+@app.post("/api/contact")
+def api_contact(req: ContactReq):
+    name = req.name.strip()
+    email = req.email.strip()
+    message = req.message.strip()
+    if not name or not message:
+        raise HTTPException(status_code=400, detail="الاسم والرسالة مطلوبان")
+    if len(name) > 100 or len(email) > 200 or len(message) > 5000:
+        raise HTTPException(status_code=400, detail="بعض الحقول طويلة جداً")
+    if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise HTTPException(status_code=400, detail="البريد الإلكتروني غير صالح")
+    entry = {
+        "name": name, "email": email, "message": message,
+        "at": datetime.datetime.now().isoformat(timespec="seconds"),
+    }
+    path = DATA_DIR / "messages.json"
+    with _contact_lock:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+            if not isinstance(data, list):
+                data = []
+        except (json.JSONDecodeError, OSError):
+            data = []
+        data.append(entry)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(path)
+    log.info("contact message from %s (%s)", name, email or "-")
+    return {"ok": True}
+
+
+@app.post("/api/info")
+def api_info(req: InfoReq):
+    url = validate_url(req.url)
+    try:
+        info = _extract_with_fallback(url, download=False, opts={"format": "bv*+ba/b"})
+    except Exception as exc:
+        log.error("info failed: %s", exc)
+        raise HTTPException(status_code=400, detail=f"تعذر قراءة الفيديو: {_friendly_error(exc)}")
+    if info.get("_type") == "playlist":
+        # Instagram carousels / multi-video posts can come back as a playlist: use the first item.
+        first = next((e for e in (info.get("entries") or []) if e), None)
+        if first is None:
+            raise HTTPException(status_code=400, detail="لم يتم العثور على فيديو في هذا الرابط")
+        info = first
+    return {
+        "id": info.get("id"),
+        "title": info.get("title"),
+        "duration": info.get("duration") or 0,
+        "thumbnail": info.get("thumbnail"),
+        "webpage_url": info.get("webpage_url"),
+        "qualities": _format_catalog(info),
+    }
+
+
+# --------------------------------------------------------------- processing ---
+
+def _run_ffmpeg(args: list[str]) -> None:
+    ffmpeg = get_ffmpeg()
+    log.info("ffmpeg %s", " ".join(args))
+    proc = subprocess.run([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", *args],
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if proc.returncode != 0:
+        log.error("ffmpeg stderr: %s", (proc.stderr or "")[-2000:])
+        raise RuntimeError("فشل معالجة الفيديو (ffmpeg)")
+
+
+def _progress_hook(tid: str, phase: str):
+    def hook(d: dict) -> None:
+        if d.get("status") == "downloading":
+            total = d.get("total_bytes") or d.get("total_bytes_estimate")
+            if total:
+                pct = min(90.0, 100.0 * d.get("downloaded_bytes", 0) / total)
+                store.update(tid, progress=pct, phase=phase)
+        elif d.get("status") == "finished":
+            store.update(tid, progress=90.0, phase=phase)
+    return hook
+
+
+def _clear_dir(path: Path) -> None:
+    for child in path.iterdir():
+        if child.is_dir():
+            shutil.rmtree(child, ignore_errors=True)
+        else:
+            child.unlink(missing_ok=True)
+
+
+def _find_produced(workdir: Path) -> Path | None:
+    files = [
+        f for f in workdir.iterdir()
+        if f.is_file() and f.suffix.lower() in MEDIA_EXTS and f.stat().st_size > 0
+    ]
+    if not files:
+        return None
+    return max(files, key=lambda f: f.stat().st_size)
 
 
 def run_task(tid: str, url: str, fmt: str, quality: int | None, start: float | None, end: float | None) -> None:
-    store.update(tid, status="running", phase="downloading")
-    workdir = DOWNLOAD_DIR / tid
-    try:
-        workdir.mkdir(exist_ok=True)
-        is_clip = start is not None and end is not None and end > start
+    with _job_slots:
+        store.update(tid, status="running", phase="queued")
+        workdir = DOWNLOAD_DIR / tid
+        try:
+            get_ffmpeg()  # fail early with a clear message if ffmpeg is missing
+            workdir.mkdir(exist_ok=True)
+            is_clip = start is not None and end is not None and end > start
 
-        base = _ydl_base()
-        base["outtmpl"] = str(workdir / "%(id)s.%(ext)s")
+            base = _ydl_base()
+            base["outtmpl"] = str(workdir / "%(id)s.%(ext)s")
 
-        if fmt == "mp3":
-            dl_opts = {
-                "format": "bestaudio/best",
-                "extractaudio": True,
-                "audioformat": "mp3",
-                "audioquality": 320,
-                "postprocessor_args": ["-b:a", "320k", "-ar", "48000"],
-                "progress_hooks": [_progress_hook(tid, "extracting")],
-            }
-        else:
-            sel = f"bv*[height<={quality}]+ba/b[height<={quality}]/b" if quality else "bv*+ba/b"
-            dl_opts = {
-                "format": sel,
-                "progress_hooks": [_progress_hook(tid, "downloading")],
-            }
-
-        use_sections = is_clip and fmt == "mp4"
-        sections_ok = False
-        if use_sections:
-            dl_opts["download_ranges"] = lambda info_dict, ydl: [{"start_time": start, "end_time": end}]
-            try:
-                _ydl_download(base, dl_opts, url)
-                sections_ok = True
-            except Exception:
-                log.warning("task %s: download_ranges failed, falling back to full download", tid)
-                dl_opts.pop("download_ranges", None)
-                _ydl_download(base, dl_opts, url)
-        else:
-            _ydl_download(base, dl_opts, url)
-
-        produced = None
-        for f in workdir.iterdir():
-            if f.is_file() and f.suffix.lower() in (".mp4", ".webm", ".mkv", ".m4a", ".mp3", ".opus"):
-                produced = f
-                break
-        if produced is None:
-            raise RuntimeError("لم يتم إنتاج ملف")
-
-        info = _extract_with_fallback(url, download=False, opts={"format": "best"})
-        base_name = safe_name(info.get("title") or tid)
-
-        if fmt == "mp3":
-            if is_clip:
-                out = workdir / f"{base_name} - clip.mp3"
-                _run_ffmpeg([
-                    "-ss", f"{start:.2f}", "-i", str(produced), "-to", f"{end - start:.2f}",
-                    "-codec:a", "libmp3lame", "-b:a", "320k", str(out),
-                ], tid)
-                produced = out
+            if fmt == "mp3":
+                dl_opts = {
+                    "format": "bestaudio/best",
+                    "extractaudio": True,
+                    "audioformat": "mp3",
+                    "audioquality": 320,
+                    "postprocessor_args": ["-b:a", "320k", "-ar", "48000"],
+                    "progress_hooks": [_progress_hook(tid, "extracting")],
+                }
+                # Some sites (e.g. TikTok) serve the audio-only URL from a problematic CDN.
+                # Fall back to the best video+audio file and extract MP3 from it.
+                try:
+                    _ydl_download(base, dl_opts, url)
+                except Exception as exc:
+                    log.warning("task %s: audio-only download failed (%s), retrying with video+audio", tid, exc)
+                    _clear_dir(workdir)
+                    dl_opts["format"] = "bv*+ba/b"
+                    _ydl_download(base, dl_opts, url)
             else:
-                target = workdir / f"{base_name}.mp3"
-                if produced.suffix.lower() != ".mp3":
-                    _run_ffmpeg(["-i", str(produced), "-codec:a", "libmp3lame", "-b:a", "320k", str(target)], tid)
-                    produced = target
+                sel = f"bv*[height<={quality}]+ba/b[height<={quality}]/b" if quality else "bv*+ba/b"
+                dl_opts = {
+                    "format": sel,
+                    "progress_hooks": [_progress_hook(tid, "downloading")],
+                }
+
+            use_sections = is_clip and fmt == "mp4"
+            sections_ok = False
+            if use_sections:
+                dl_opts["download_ranges"] = lambda info_dict, ydl: [
+                    {"start_time": start, "end_time": end}
+                ]
+                try:
+                    _ydl_download(base, dl_opts, url)
+                    sections_ok = _find_produced(workdir) is not None
+                    if not sections_ok:
+                        raise RuntimeError("download_ranges produced no file")
+                except Exception as exc:
+                    log.warning("task %s: download_ranges failed (%s), falling back to full download", tid, exc)
+                    _clear_dir(workdir)
+                    dl_opts.pop("download_ranges", None)
+                    _ydl_download(base, dl_opts, url)
+            else:
+                _ydl_download(base, dl_opts, url)
+
+            produced = _find_produced(workdir)
+            if produced is None:
+                raise RuntimeError("لم يتم إنتاج ملف")
+
+            try:
+                info = _extract_with_fallback(url, download=False, opts={"format": "bv*+ba/b"})
+                title = info.get("title") or produced.stem
+            except Exception as exc:
+                log.warning("task %s: could not fetch title (%s)", tid, exc)
+                title = produced.stem
+            base_name = safe_name(title)
+
+            store.update(tid, phase="trimming", progress=max(92.0, float(store.get(tid)["progress"])))
+
+            if fmt == "mp3":
+                target = workdir / (f"{base_name} - clip.mp3" if is_clip else f"{base_name}.mp3")
+                if is_clip:
+                    _run_ffmpeg([
+                        "-ss", f"{start:.2f}", "-i", str(produced), "-t", f"{end - start:.2f}",
+                        "-map", "0:a:0", "-codec:a", "libmp3lame", "-b:a", "320k", "-ar", "48000",
+                        str(target),
+                    ])
+                elif produced.suffix.lower() != ".mp3":
+                    _run_ffmpeg(["-i", str(produced), "-map", "0:a:0", "-codec:a", "libmp3lame",
+                                 "-b:a", "320k", "-ar", "48000", str(target)])
                 else:
-                    produced.rename(target)
-                    produced = target
-        else:
-            if is_clip and not sections_ok:
-                out = workdir / f"{base_name} - clip.mp4"
-                _run_ffmpeg([
-                    "-ss", f"{start:.2f}", "-i", str(produced), "-to", f"{end - start:.2f}",
-                    "-c", "copy", "-avoid_negative_ts", "make_zero", str(out),
-                ], tid)
-                produced = out
-            if produced.suffix.lower() != ".mp4":
-                out = workdir / f"{base_name}.mp4"
-                _run_ffmpeg(["-i", str(produced), "-c", "copy", str(out)], tid)
-                produced = out
+                    produced.replace(target)
+                produced = target
+            else:
+                if is_clip and not sections_ok:
+                    out = workdir / f"{base_name} - clip.mp4"
+                    try:
+                        _run_ffmpeg([
+                            "-ss", f"{start:.2f}", "-i", str(produced), "-t", f"{end - start:.2f}",
+                            "-c", "copy", "-avoid_negative_ts", "make_zero", str(out),
+                        ])
+                    except RuntimeError:
+                        log.warning("task %s: stream-copy cut failed, re-encoding", tid)
+                        _run_ffmpeg([
+                            "-ss", f"{start:.2f}", "-i", str(produced), "-t", f"{end - start:.2f}",
+                            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                            "-c:a", "aac", "-b:a", "192k", str(out),
+                        ])
+                    produced = out
+                if produced.suffix.lower() != ".mp4":
+                    out = workdir / f"{base_name}.mp4"
+                    try:
+                        _run_ffmpeg(["-i", str(produced), "-c", "copy", str(out)])
+                    except RuntimeError:
+                        log.warning("task %s: remux to mp4 failed, re-encoding", tid)
+                        _run_ffmpeg([
+                            "-i", str(produced), "-c:v", "libx264", "-preset", "veryfast",
+                            "-crf", "23", "-c:a", "aac", "-b:a", "192k", str(out),
+                        ])
+                    produced = out
+                if is_clip:
+                    target = workdir / f"{base_name} - clip.mp4"
+                else:
+                    target = workdir / f"{base_name}.mp4"
+                if produced != target:
+                    produced.replace(target)
+                produced = target
 
-        for f in workdir.iterdir():
-            if f.is_file() and f != produced:
-                f.unlink(missing_ok=True)
+            for f in workdir.iterdir():
+                if f.is_file() and f != produced:
+                    f.unlink(missing_ok=True)
 
-        store.update(tid, status="ready", phase="done", progress=100.0, filename=produced.name)
-        log.info("task %s ready: %s", tid, produced.name)
-    except Exception as exc:
-        log.error("task %s failed: %s", tid, exc)
-        store.update(tid, status="error", phase="error", error=_clean(str(exc)))
-        shutil.rmtree(workdir, ignore_errors=True)
+            store.update(tid, status="ready", phase="done", progress=100.0, filename=produced.name)
+            log.info("task %s ready: %s", tid, produced.name)
+        except Exception as exc:
+            log.error("task %s failed: %s", tid, exc)
+            store.update(tid, status="error", phase="error", error=_friendly_error(exc) if isinstance(exc, Exception) else str(exc))
+            shutil.rmtree(workdir, ignore_errors=True)
 
 
 @app.post("/api/process")
 def api_process(req: ProcessReq):
+    url = validate_url(req.url)
     if req.format not in ("mp4", "mp3"):
         raise HTTPException(status_code=400, detail="صيغة غير مدعومة")
+    if req.quality is not None and not (144 <= req.quality <= MAX_QUALITY):
+        raise HTTPException(status_code=400, detail="جودة غير مدعومة")
+    start, end = req.start, req.end
+    if (start is None) != (end is None):
+        raise HTTPException(status_code=400, detail="حدد بداية ونهاية المقطع معاً")
+    if start is not None and end is not None:
+        if start < 0 or end <= start:
+            raise HTTPException(status_code=400, detail="نطاق القص غير صالح")
+        if end - start < 0.5:
+            raise HTTPException(status_code=400, detail="المقطع قصير جداً")
+    store.cleanup()
     tid = store.create()
-    threading.Thread(target=run_task, args=(tid, req.url, req.format, req.quality, req.start, req.end), daemon=True).start()
+    threading.Thread(
+        target=run_task, args=(tid, url, req.format, req.quality, start, end), daemon=True,
+    ).start()
     return {"task_id": tid}
 
 
 @app.get("/api/status/{tid}")
 def api_status(tid: str):
-    task = store.get(tid)
+    task = store.public(tid)
     if task is None:
         raise HTTPException(status_code=404, detail="المهمة غير موجودة")
-    resp = dict(task)
     if task.get("status") == "ready":
-        resp["download_url"] = f"/api/download/{tid}"
-    return resp
+        task["download_url"] = f"/api/download/{tid}"
+    return task
 
 
 @app.get("/api/download/{tid}")
 def api_download(tid: str):
-    task = store.get(tid)
+    task = store.public(tid)
     if task is None or task.get("status") != "ready":
         raise HTTPException(status_code=404, detail="الملف غير جاهز")
     path = DOWNLOAD_DIR / tid / task["filename"]

@@ -142,6 +142,12 @@ def _resolve_cookies_file() -> str | None:
         if _looks_like_netscape(raw):
             target = DATA_DIR / "cookies.env.txt"
             target.write_bytes(raw)
+            try:
+                lines = raw.decode("utf-8", errors="replace").splitlines()
+                yt = [ln for ln in lines if "\tyoutube." in ln or ln.endswith("\t.youtube.com")]
+                log.info("YT_COOKIES decoded: %s bytes, %s lines, %s youtube entries", len(raw), len(lines), len(yt))
+            except Exception:
+                pass
             return str(target)
         log.warning("YT_COOKIES does not contain a valid Netscape cookies file")
 
@@ -314,6 +320,8 @@ def _extract_with_fallback(url: str, download: bool, opts: dict):
             return _extract(url, download, merged)
         except Exception as exc:
             last = exc
+            short = _clean(str(exc)).splitlines()[0][:160] if _clean(str(exc)) else type(exc).__name__
+            log.warning("extract attempt failed (%s): %s", client_opts, short)
             if not _is_bot_block(_clean(str(exc))):
                 raise
     raise last if last else RuntimeError("تعذر جلب الفيديو")

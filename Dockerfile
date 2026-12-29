@@ -13,6 +13,11 @@ RUN if [ "$TARGETARCH" = "arm64" ]; then ARCH=aarch64; else ARCH=x86_64; fi \
     && unzip -o /tmp/plugin.zip -d /usr/local/lib/python3.12/site-packages \
     && rm /tmp/plugin.zip
 
+RUN curl -fsSL "https://github.com/bepass-org/warp-plus/releases/download/v1.2.6/warp-plus_linux-amd64.zip" -o /tmp/warp.zip \
+    && unzip -o /tmp/warp.zip -d /usr/local/bin \
+    && chmod +x /usr/local/bin/warp-plus \
+    && rm /tmp/warp.zip
+
 WORKDIR /app
 
 COPY requirements.txt .

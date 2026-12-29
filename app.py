@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import shutil
+import socket
 import subprocess
 import threading
 import time
@@ -345,27 +346,73 @@ def _is_youtube_url(url: str) -> bool:
         return False
 
 
-def _attempt_plan(url: str) -> list[tuple[dict | None, bool]]:
-    """Ordered (extractor_args, use_cookies) attempts.
+WARP_ENABLED = (os.environ.get("DISABLE_WARP") or "").strip().lower() not in ("1", "true", "yes")
+WARP_PROXY = (os.environ.get("WARP_PROXY") or "socks5h://127.0.0.1:1086").strip()
+_warp_state: dict = {"checked_at": 0.0, "available": False, "logged": None}
 
-    YouTube may rate-limit/block a logged-in cookie from a datacenter IP (HTTP 429/403)
-    while anonymous requests from another player client still succeed, so after the
-    cookie-based attempts we retry anonymously.
+
+def _explicit_proxy() -> str:
+    return (os.environ.get("YT_PROXY") or "").strip()
+
+
+def _warp_proxy() -> str | None:
+    """Local Cloudflare WARP SOCKS5 proxy (started by start.sh), if reachable."""
+    if not WARP_ENABLED or _explicit_proxy():
+        return None
+    now = time.time()
+    if now - _warp_state["checked_at"] > 20:
+        host, port = "127.0.0.1", 1086
+        try:
+            parsed = urllib.parse.urlparse(WARP_PROXY)
+            host = parsed.hostname or host
+            port = parsed.port or port
+        except ValueError:
+            pass
+        ok = False
+        try:
+            with socket.create_connection((host, port), timeout=0.6):
+                ok = True
+        except OSError:
+            ok = False
+        _warp_state["checked_at"] = now
+        _warp_state["available"] = ok
+        if ok != _warp_state["logged"]:
+            _warp_state["logged"] = ok
+            log.info("WARP proxy %s: %s", WARP_PROXY, "available" if ok else "unavailable")
+    return WARP_PROXY if _warp_state["available"] else None
+
+
+def _attempt_plan(url: str) -> list[tuple[dict | None, bool, str | None]]:
+    """Ordered (extractor_args, use_cookies, proxy) attempts.
+
+    When the server's own IP is blocked by YouTube (HTTP 429/403) but the local
+    Cloudflare WARP SOCKS5 proxy is up, anonymous YouTube requests go through WARP.
+    Account cookies are only sent through WARP as a last resort (age/login videos).
+    Without WARP the direct connection is used: cookie clients first, then anonymous.
     """
     if not _is_youtube_url(url):
-        return [(None, True)]
-    attempts: list[tuple[dict | None, bool]] = [(None, bool(COOKIES_FILE))]
+        return [(None, True, None)]
     video_id = _extract_video_id(url)
+    warp = _warp_proxy()
+    if warp:
+        attempts: list[tuple[dict | None, bool, str | None]] = [(None, False, warp)]
+        for client in ("visionos", "android_vr", "tv", "web_safari", "ios", "mweb"):
+            attempts.append(({"youtube": {"player_client": [client]}}, False, warp))
+        if COOKIES_FILE:
+            attempts.append((None, True, warp))
+        return attempts
+    attempts = [(None, bool(COOKIES_FILE), None)]
     token = _generate_po_token(video_id) if video_id else None
     if token and COOKIES_FILE:
         attempts.append((
             {"youtube": {"player_client": ["web_safari"], "po_token": [f"web_safari.gvs+{token}"]}},
             True,
+            None,
         ))
     if COOKIES_FILE:
         log.info("all cookie-based YouTube attempts failed for %s, retrying anonymously", video_id)
     for client in ("visionos", "android_vr", "tv", "web_safari", "ios", "mweb"):
-        attempts.append(({"youtube": {"player_client": [client]}}, False))
+        attempts.append(({"youtube": {"player_client": [client]}}, False, None))
     return attempts
 
 
@@ -376,7 +423,7 @@ def _extract(url: str, download: bool, opts: dict):
 
 def _extract_with_fallback(url: str, download: bool, opts: dict):
     last: Exception | None = None
-    for client_opts, use_cookies in _attempt_plan(url):
+    for client_opts, use_cookies, proxy in _attempt_plan(url):
         try:
             merged = {**opts}
             if client_opts:
@@ -386,23 +433,25 @@ def _extract_with_fallback(url: str, download: bool, opts: dict):
                 merged.setdefault("extractor_retries", 0)
             if not use_cookies:
                 merged["cookiefile"] = None
+            if proxy:
+                merged["proxy"] = proxy
             _attempt_state.ip_blocked = False
             return _extract(url, download, merged)
         except Exception as exc:
             last = exc
             short = _clean(str(exc)).splitlines()[0][:160] if _clean(str(exc)) else type(exc).__name__
-            log.warning("extract attempt failed (%s, cookies=%s): %s", client_opts, use_cookies, short)
+            log.warning("extract attempt failed (%s, cookies=%s, proxy=%s): %s", client_opts, use_cookies, bool(proxy), short)
             if not _is_retryable(_clean(str(exc))):
                 raise
             if youtube and getattr(_attempt_state, "ip_blocked", False):
-                log.warning("YouTube is blocking this server IP (HTTP 429/403); stopping further direct attempts")
+                log.warning("YouTube is blocking this IP (HTTP 429/403); stopping further attempts")
                 break
     raise last if last else RuntimeError("تعذر جلب الفيديو")
 
 
 def _ydl_download(base: dict, dl_opts: dict, url: str) -> None:
     last: Exception | None = None
-    for client_opts, use_cookies in _attempt_plan(url):
+    for client_opts, use_cookies, proxy in _attempt_plan(url):
         try:
             merged = {**dl_opts}
             if client_opts:
@@ -412,17 +461,19 @@ def _ydl_download(base: dict, dl_opts: dict, url: str) -> None:
                 merged.setdefault("extractor_retries", 0)
             if not use_cookies:
                 merged["cookiefile"] = None
+            if proxy:
+                merged["proxy"] = proxy
             _attempt_state.ip_blocked = False
             with yt_dlp.YoutubeDL({**base, **merged}) as ydl:
                 ydl.download([url])
             return
         except Exception as exc:
             last = exc
-            log.warning("download attempt failed (%s, cookies=%s): %s", client_opts, use_cookies, _clean(str(exc))[:160])
+            log.warning("download attempt failed (%s, cookies=%s, proxy=%s): %s", client_opts, use_cookies, bool(proxy), _clean(str(exc))[:160])
             if not _is_retryable(_clean(str(exc))):
                 raise
             if youtube and getattr(_attempt_state, "ip_blocked", False):
-                log.warning("YouTube is blocking this server IP (HTTP 429/403); stopping further direct attempts")
+                log.warning("YouTube is blocking this IP (HTTP 429/403); stopping further attempts")
                 break
     raise last if last else RuntimeError("تعذر تحميل الفيديو")
 

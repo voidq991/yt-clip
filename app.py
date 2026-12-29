@@ -296,6 +296,9 @@ def _client_fallbacks(url: str) -> list[dict | None]:
             "youtube": {"player_client": ["web_safari"], "po_token": [f"web_safari.gvs+{token}"]},
         })
     attempts.extend([
+        {"youtube": {"player_client": ["android_vr"]}},
+        {"youtube": {"player_client": ["visionos"]}},
+        {"youtube": {"player_client": ["ios_producer"]}},
         {"youtube": {"player_client": ["android"]}},
         {"youtube": {"player_client": ["tv", "web_embedded"]}},
         {"youtube": {"player_client": ["web_safari"]}},

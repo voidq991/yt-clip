@@ -1,7 +1,8 @@
 #!/bin/sh
 set -e
 
-bgutil-pot server --host 0.0.0.0 --port 4416 >/tmp/bgutil-pot.log 2>&1 &
+# Bind helper services to localhost only: Render's port scanner must see only $PORT.
+bgutil-pot server --host 127.0.0.1 --port 4416 >/tmp/bgutil-pot.log 2>&1 &
 
 ready=0
 for i in $(seq 1 30); do
@@ -21,7 +22,7 @@ fi
 # IP is blocked by YouTube. Skipped if YT_PROXY is set. Currently backed by Tor.
 if [ -z "$YT_PROXY" ] && [ "$DISABLE_LOCAL_PROXY" != "1" ] && [ "$DISABLE_WARP" != "1" ]; then
   mkdir -p /tmp/tor-data
-  tor --SocksPort 1086 --DataDirectory /tmp/tor-data --Log "notice stdout" >/tmp/tor.log 2>&1 &
+  tor --SocksPort 127.0.0.1:1086 --ControlPort 127.0.0.1:9051 --CookieAuthentication 0 --DataDirectory /tmp/tor-data --Log "notice stdout" >/tmp/tor.log 2>&1 &
   TOR_PID=$!
   tor_ok=0
   i=0

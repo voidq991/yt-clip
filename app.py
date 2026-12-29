@@ -289,6 +289,10 @@ def _is_retryable(msg: str) -> bool:
         or "no video formats found" in m
         or "unable to extract" in m
         or "requested format is not available" in m
+        or "too many requests" in m
+        or "429" in m
+        or "403" in m
+        or "forbidden" in m
     )
 
 
@@ -331,26 +335,28 @@ def _is_youtube_url(url: str) -> bool:
         return False
 
 
-def _client_fallbacks(url: str) -> list[dict | None]:
+def _attempt_plan(url: str) -> list[tuple[dict | None, bool]]:
+    """Ordered (extractor_args, use_cookies) attempts.
+
+    YouTube may rate-limit/block a logged-in cookie from a datacenter IP (HTTP 429/403)
+    while anonymous requests from another player client still succeed, so after the
+    cookie-based attempts we retry anonymously.
+    """
     if not _is_youtube_url(url):
-        return [None]
-    attempts: list[dict | None] = [None]
+        return [(None, True)]
+    attempts: list[tuple[dict | None, bool]] = [(None, bool(COOKIES_FILE))]
     video_id = _extract_video_id(url)
     token = _generate_po_token(video_id) if video_id else None
-    if token:
-        attempts.append({
-            "youtube": {"player_client": ["web_safari"], "po_token": [f"web_safari.gvs+{token}"]},
-        })
-    attempts.extend([
-        {"youtube": {"player_client": ["android_vr"]}},
-        {"youtube": {"player_client": ["visionos"]}},
-        {"youtube": {"player_client": ["ios_producer"]}},
-        {"youtube": {"player_client": ["android"]}},
-        {"youtube": {"player_client": ["tv", "web_embedded"]}},
-        {"youtube": {"player_client": ["web_safari"]}},
-        {"youtube": {"player_client": ["ios"]}},
-        {"youtube": {"player_client": ["tv_embedded", "mweb"]}},
-    ])
+    if token and COOKIES_FILE:
+        attempts.append((
+            {"youtube": {"player_client": ["web_safari"], "po_token": [f"web_safari.gvs+{token}"]}},
+            True,
+        ))
+    if COOKIES_FILE:
+        log.info("all cookie-based YouTube attempts failed for %s, retrying anonymously", video_id)
+    for client in ("visionos", "android_vr", "ios_producer", "tv", "web_safari", "ios",
+                   "web_embedded", "mweb", "android"):
+        attempts.append(({"youtube": {"player_client": [client]}}, False))
     return attempts
 
 
@@ -361,16 +367,20 @@ def _extract(url: str, download: bool, opts: dict):
 
 def _extract_with_fallback(url: str, download: bool, opts: dict):
     last: Exception | None = None
-    for client_opts in _client_fallbacks(url):
+    for client_opts, use_cookies in _attempt_plan(url):
         try:
             merged = {**opts}
             if client_opts:
                 merged["extractor_args"] = client_opts
+            if _is_youtube_url(url):
+                merged.setdefault("extractor_retries", 0)
+            if not use_cookies:
+                merged["cookiefile"] = None
             return _extract(url, download, merged)
         except Exception as exc:
             last = exc
             short = _clean(str(exc)).splitlines()[0][:160] if _clean(str(exc)) else type(exc).__name__
-            log.warning("extract attempt failed (%s): %s", client_opts, short)
+            log.warning("extract attempt failed (%s, cookies=%s): %s", client_opts, use_cookies, short)
             if not _is_retryable(_clean(str(exc))):
                 raise
     raise last if last else RuntimeError("تعذر جلب الفيديو")
@@ -378,17 +388,21 @@ def _extract_with_fallback(url: str, download: bool, opts: dict):
 
 def _ydl_download(base: dict, dl_opts: dict, url: str) -> None:
     last: Exception | None = None
-    for client_opts in _client_fallbacks(url):
+    for client_opts, use_cookies in _attempt_plan(url):
         try:
             merged = {**dl_opts}
             if client_opts:
                 merged["extractor_args"] = client_opts
+            if _is_youtube_url(url):
+                merged.setdefault("extractor_retries", 0)
+            if not use_cookies:
+                merged["cookiefile"] = None
             with yt_dlp.YoutubeDL({**base, **merged}) as ydl:
                 ydl.download([url])
             return
         except Exception as exc:
             last = exc
-            log.warning("download attempt failed (%s): %s", client_opts, _clean(str(exc))[:160])
+            log.warning("download attempt failed (%s, cookies=%s): %s", client_opts, use_cookies, _clean(str(exc))[:160])
             if not _is_retryable(_clean(str(exc))):
                 raise
     raise last if last else RuntimeError("تعذر تحميل الفيديو")

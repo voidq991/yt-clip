@@ -258,7 +258,9 @@ def _friendly_error(exc: Exception) -> str:
         return "الفيديو خاص ولا يمكن تحميله."
     if "no video found" in lower or "no media found" in lower:
         return "لم يتم العثور على فيديو في هذا الرابط (قد يكون خاصاً أو محذوفاً أو يتطلب تسجيل الدخول)."
-    if "unavailable" in lower or "removed" in lower or "does not exist" in lower:
+    if "failed to extract any player response" in lower:
+        return "الفيديو غير متاح (ربما محذوف أو خاص أو الرابط غير صحيح). جرّب رابط فيديو آخر."
+    if "unavailable" in lower or "removed" in lower or "does not exist" in lower or "not found" in lower or "404" in lower:
         return "الفيديو غير متاح (ربما محذوف أو خاص)."
     if "login required" in lower or "sign in" in lower or "logged-in" in lower or "cookies" in lower or "login" in lower:
         return "هذا المحتوى يتطلب تسجيل الدخول. جرّب رابطاً عاماً أو أضف كوكيز الحساب على الخادم."

@@ -382,37 +382,60 @@ def _warp_proxy() -> str | None:
     return WARP_PROXY if _warp_state["available"] else None
 
 
-def _attempt_plan(url: str) -> list[tuple[dict | None, bool, str | None]]:
-    """Ordered (extractor_args, use_cookies, proxy) attempts.
+def _rotate_tor_exit() -> bool:
+    """Ask the local Tor control port for a fresh exit circuit (SIGNAL NEWNYM)."""
+    try:
+        with socket.create_connection(("127.0.0.1", 9051), timeout=2) as sock:
+            sock.sendall(b"AUTHENTICATE\r\nSIGNAL NEWNYM\r\nQUIT\r\n")
+            response = sock.recv(4096).decode("ascii", errors="replace")
+        if "250" in response:
+            log.info("Tor: switched to a fresh exit circuit")
+            return True
+        log.warning("Tor control answered: %s", response[:120])
+    except OSError as exc:
+        log.warning("Tor control rotation failed: %s", exc)
+    return False
 
-    When the server's own IP is blocked by YouTube (HTTP 429/403) but the local
-    Cloudflare WARP SOCKS5 proxy is up, anonymous YouTube requests go through WARP.
-    Account cookies are only sent through WARP as a last resort (age/login videos).
-    Without WARP the direct connection is used: cookie clients first, then anonymous.
+
+def _attempt_plan(url: str) -> list[tuple[dict | None, bool, str | None, bool]]:
+    """Ordered (extractor_args, use_cookies, proxy, rotate_exit) attempts.
+
+    Render's datacenter IP is blocked by YouTube (HTTP 429/403), so YouTube traffic
+    goes through the local Tor SOCKS5 tunnel when available. YouTube often bot-checks
+    anonymous Tor exits, so we rotate the Tor exit circuit and also try the logged-in
+    cookies with a PO Token over Tor (HTTPS keeps the cookies hidden from the exit).
+    Without Tor the direct connection is used: cookie clients first, then anonymous.
     """
     if not _is_youtube_url(url):
-        return [(None, True, None)]
+        return [(None, True, None, False)]
     video_id = _extract_video_id(url)
-    warp = _warp_proxy()
-    if warp:
-        attempts: list[tuple[dict | None, bool, str | None]] = [(None, False, warp)]
-        for client in ("visionos", "android_vr", "tv", "web_safari", "ios", "mweb"):
-            attempts.append(({"youtube": {"player_client": [client]}}, False, warp))
-        if COOKIES_FILE:
-            attempts.append((None, True, warp))
-        return attempts
-    attempts = [(None, bool(COOKIES_FILE), None)]
+    local_proxy = _warp_proxy()
     token = _generate_po_token(video_id) if video_id else None
+    pot_arg = [f"web_safari.gvs+{token}"] if token else None
+    if local_proxy:
+        attempts: list[tuple[dict | None, bool, str | None, bool]] = []
+        clients = ("web_safari", "visionos", "android_vr", "tv", "ios", "mweb")
+        for idx, client in enumerate(clients):
+            rotate = idx > 0
+            if COOKIES_FILE:
+                yt_args: dict = {"player_client": ["web_safari"]}
+                if pot_arg:
+                    yt_args["po_token"] = pot_arg
+                attempts.append(({"youtube": yt_args}, True, local_proxy, rotate))
+            attempts.append(({"youtube": {"player_client": [client]}}, False, local_proxy, rotate))
+        return attempts
+    attempts = [(None, bool(COOKIES_FILE), None, False)]
     if token and COOKIES_FILE:
         attempts.append((
-            {"youtube": {"player_client": ["web_safari"], "po_token": [f"web_safari.gvs+{token}"]}},
+            {"youtube": {"player_client": ["web_safari"], "po_token": pot_arg}},
             True,
             None,
+            False,
         ))
     if COOKIES_FILE:
         log.info("all cookie-based YouTube attempts failed for %s, retrying anonymously", video_id)
     for client in ("visionos", "android_vr", "tv", "web_safari", "ios", "mweb"):
-        attempts.append(({"youtube": {"player_client": [client]}}, False, None))
+        attempts.append(({"youtube": {"player_client": [client]}}, False, None, False))
     return attempts
 
 
@@ -423,7 +446,9 @@ def _extract(url: str, download: bool, opts: dict):
 
 def _extract_with_fallback(url: str, download: bool, opts: dict):
     last: Exception | None = None
-    for client_opts, use_cookies, proxy in _attempt_plan(url):
+    for client_opts, use_cookies, proxy, rotate in _attempt_plan(url):
+        if rotate and proxy:
+            _rotate_tor_exit()
         try:
             merged = {**opts}
             if client_opts:
@@ -443,7 +468,7 @@ def _extract_with_fallback(url: str, download: bool, opts: dict):
             log.warning("extract attempt failed (%s, cookies=%s, proxy=%s): %s", client_opts, use_cookies, bool(proxy), short)
             if not _is_retryable(_clean(str(exc))):
                 raise
-            if youtube and getattr(_attempt_state, "ip_blocked", False):
+            if youtube and not proxy and getattr(_attempt_state, "ip_blocked", False):
                 log.warning("YouTube is blocking this IP (HTTP 429/403); stopping further attempts")
                 break
     raise last if last else RuntimeError("تعذر جلب الفيديو")
@@ -451,7 +476,9 @@ def _extract_with_fallback(url: str, download: bool, opts: dict):
 
 def _ydl_download(base: dict, dl_opts: dict, url: str) -> None:
     last: Exception | None = None
-    for client_opts, use_cookies, proxy in _attempt_plan(url):
+    for client_opts, use_cookies, proxy, rotate in _attempt_plan(url):
+        if rotate and proxy:
+            _rotate_tor_exit()
         try:
             merged = {**dl_opts}
             if client_opts:
@@ -472,7 +499,7 @@ def _ydl_download(base: dict, dl_opts: dict, url: str) -> None:
             log.warning("download attempt failed (%s, cookies=%s, proxy=%s): %s", client_opts, use_cookies, bool(proxy), _clean(str(exc))[:160])
             if not _is_retryable(_clean(str(exc))):
                 raise
-            if youtube and getattr(_attempt_state, "ip_blocked", False):
+            if youtube and not proxy and getattr(_attempt_state, "ip_blocked", False):
                 log.warning("YouTube is blocking this IP (HTTP 429/403); stopping further attempts")
                 break
     raise last if last else RuntimeError("تعذر تحميل الفيديو")

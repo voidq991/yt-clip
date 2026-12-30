@@ -177,11 +177,41 @@ function renderRecent() {
   });
 }
 
+let infoLoadTimer = null;
+function startInfoLoading() {
+  const box = $('v-loading');
+  if (!box) return;
+  box.classList.remove('hidden');
+  const started = Date.now();
+  const stages = [
+    [0, 'جاري الاتصال بالخادم...', 'إذا كان الخادم نائماً فقد يستغرق الاستيقاظ لحظات'],
+    [5, 'جاري قراءة الفيديو من المنصة...', 'يوتيوب يمر عبر نفق آمن وقد يستغرق ~20 ثانية'],
+    [18, 'جاري تجهيز قائمة الجودات...', 'الطلب ما زال قيد التنفيذ، لا تغلق الصفحة'],
+    [45, 'ما زلت أعمل على جلب البيانات...', 'جرّب «تحميل سريع» للحصول على الملف مباشرة'],
+  ];
+  const tick = () => {
+    const s = Math.floor((Date.now() - started) / 1000);
+    let cur = stages[0];
+    for (const st of stages) if (s >= st[0]) cur = st;
+    $('load-title').textContent = cur[1];
+    $('load-sub').textContent = cur[2];
+    $('load-time').textContent = s + 's';
+    islandProgress(cur[1], Math.min(88, 6 + s * 2.2));
+  };
+  tick();
+  infoLoadTimer = setInterval(tick, 1000);
+}
+function stopInfoLoading() {
+  clearInterval(infoLoadTimer); infoLoadTimer = null;
+  $('v-loading').classList.add('hidden');
+}
+
 async function fetchInfo(url) {
   url = (url || '').trim();
   if (!url) { showErr('err', 'الصق رابطاً أولاً'); return; }
   hideErr('err');
   $('go').disabled = true; $('go').innerHTML = '<span class="spinner"></span>';
+  startInfoLoading();
   vstate.id = null; vstate.previewOpen = false; vstate.isYoutube = false;
   $('preview').classList.add('hidden'); $('preview').innerHTML = '';
   $('meta').classList.add('hidden'); $('q-chips').classList.add('hidden');
@@ -231,7 +261,9 @@ async function fetchInfo(url) {
     saveRecent(url, j.title || url);
   } catch (e) {
     showErr('err', e.message || 'تعذر قراءة الفيديو');
+    islandHide();
   } finally {
+    stopInfoLoading();
     $('go').disabled = false; $('go').textContent = 'جلب الجودات';
   }
 }
@@ -396,6 +428,39 @@ async function startProcess(isClip) {
 $('dl-full').onclick = () => startProcess(false);
 $('dl-clip').onclick = () => startProcess(true);
 
+// Direct one-click download: skips the /api/info round-trip (saves ~20s on YouTube)
+$('go-fast').onclick = async () => {
+  const url = $('url').value.trim();
+  if (!url) { showErr('err', 'الصق رابطاً أولاً'); return; }
+  hideErr('err');
+  stopInfoLoading();
+  $('go').disabled = true; $('go-fast').disabled = true;
+  $('meta').classList.add('hidden'); $('q-chips').classList.add('hidden');
+  $('v-select').classList.remove('hidden'); $('v-done').classList.add('hidden');
+  $('progress-panel').classList.remove('hidden');
+  $('status').classList.remove('hidden');
+  $('status').textContent = 'جاري التجهيز بأفضل جودة...';
+  $('bar-fill').style.width = '0%';
+  islandProgress('جاري التحميل السريع...', 0);
+  try {
+    const r = await fetch('/api/process', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url, format: 'mp4', quality: null, start: null, end: null }),
+    });
+    let j;
+    try { j = await r.json(); } catch (e) { j = {}; }
+    if (!r.ok) throw new Error(errText(j, 'تعذر بدء التحميل'));
+    saveRecent(url, url);
+    await poll(j.task_id);
+  } catch (e) {
+    showErr('err', e.message || 'تعذر التحميل');
+    $('progress-panel').classList.add('hidden');
+    islandHide();
+  } finally {
+    $('go').disabled = false; $('go-fast').disabled = false;
+  }
+};
+
 async function poll(tid) {
   const labels = {
     queued: 'في الانتظار...', downloading: 'جاري التحميل...', extracting: 'استخراج الصوت...',
@@ -451,6 +516,7 @@ $('again').onclick = () => {
   $('q-chips').classList.add('hidden');
   $('url').value = ''; $('url').focus();
   hideErr('err');
+  stopInfoLoading();
   islandHide();
 };
 
@@ -536,50 +602,200 @@ async function copyImage(blob) {
 }
 
 /* ======================================================================
-   Background removal
+   Background removal — high-precision AI + edge cleanup + editing panel
    ====================================================================== */
 makeDropzone('dz-bg', onBgFile);
+const BG_MAX_SIDE = 1600;
 let bgBlob = null;
 let bgOutBlob = null;
+let bgOriginalCanvas = null;
+let bgBaseImageData = null;
+let bgUndo = [], bgRedo = [];
+let bgTool = 'erase', bgBrush = 36, bgModel = 'isnet_fp16';
+let bgPainting = false, bgLastPt = null, bgDisplayScale = 1;
+
+const bgCanvas = $('bg-canvas');
+const bgCtx = bgCanvas.getContext('2d', { willReadFrequently: true });
+
+function prepareBgCanvas(img) {
+  const scale = Math.min(1, BG_MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+  const w = Math.max(1, Math.round(img.naturalWidth * scale));
+  const h = Math.max(1, Math.round(img.naturalHeight * scale));
+  bgCanvas.width = w; bgCanvas.height = h;
+  bgOriginalCanvas = document.createElement('canvas');
+  bgOriginalCanvas.width = w; bgOriginalCanvas.height = h;
+  bgOriginalCanvas.getContext('2d').drawImage(img, 0, 0, w, h);
+}
+
+/* Removes semi-transparent halos / specks and background color spill on edges. */
+function refineMask(imageData) {
+  const { width: w, height: h, data } = imageData;
+  const n = w * h;
+  const alpha = new Uint8Array(n);
+  for (let i = 0; i < n; i++) alpha[i] = data[i * 4 + 3];
+  const tmp = new Uint8Array(n);
+  const smooth = new Uint8Array(n);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      let s = 0, c = 0;
+      for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx;
+        if (xx >= 0 && xx < w) { s += alpha[row + xx]; c++; }
+      }
+      tmp[row + x] = (s / c) | 0;
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let s = 0, c = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy;
+        if (yy >= 0 && yy < h) { s += tmp[yy * w + x]; c++; }
+      }
+      smooth[y * w + x] = (s / c) | 0;
+    }
+  }
+  const out = new ImageData(new Uint8ClampedArray(data), w, h);
+  const od = out.data;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const a = smooth[i];
+      let na = 0;
+      if (a < 26) na = 0;
+      else if (a > 214) na = 255;
+      else {
+        const t = (a - 26) / (214 - 26);
+        na = Math.round(255 * (t * t * (3 - 2 * t)));
+      }
+      if (na > 0 && na < 255) {
+        let solid = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const xx = x + dx, yy = y + dy;
+          if (xx >= 0 && xx < w && yy >= 0 && yy < h && alpha[yy * w + xx] > 150) solid++;
+        }
+        if (solid < 2) na = 0;
+      }
+      od[i * 4 + 3] = na;
+    }
+  }
+  const offsets = [];
+  for (let r = 1; r <= 3; r++) {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) === r) offsets.push([dx, dy]);
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const a = od[i * 4 + 3];
+      if (a === 0 || a === 255) continue;
+      for (const [dx, dy] of offsets) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || xx >= w || yy < 0 || yy >= h) continue;
+        const j = yy * w + xx;
+        if (od[j * 4 + 3] === 255) {
+          for (let c = 0; c < 3; c++) od[i * 4 + c] = od[j * 4 + c];
+          break;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+async function updateBgDownload() {
+  bgOutBlob = await canvasToBlob(bgCanvas, 'image/png');
+  $('bg-dl').href = setBlobUrl($('bg-dl'), bgOutBlob);
+}
+
+function updateBgEditorButtons() {
+  $('bg-undo').disabled = !bgUndo.length;
+  $('bg-redo').disabled = !bgRedo.length;
+}
+
+async function applyBgResult(blob) {
+  const url = URL.createObjectURL(blob);
+  const img = await new Promise((res, rej) => {
+    const i = new Image();
+    i.onload = () => res(i);
+    i.onerror = () => rej(new Error('تعذر قراءة نتيجة إزالة الخلفية'));
+    i.src = url;
+  });
+  const tmp = document.createElement('canvas');
+  tmp.width = bgCanvas.width; tmp.height = bgCanvas.height;
+  tmp.getContext('2d').drawImage(img, 0, 0, tmp.width, tmp.height);
+  URL.revokeObjectURL(url);
+  const refined = refineMask(tmp.getContext('2d').getImageData(0, 0, tmp.width, tmp.height));
+  bgCtx.putImageData(refined, 0, 0);
+  bgBaseImageData = bgCtx.getImageData(0, 0, bgCanvas.width, bgCanvas.height);
+  bgUndo = []; bgRedo = [];
+  updateBgEditorButtons();
+  bgCanvas.classList.remove('hidden');
+  $('bg-editor').classList.remove('hidden');
+  await updateBgDownload();
+}
+
+function pushBgUndo() {
+  bgUndo.push(bgCtx.getImageData(0, 0, bgCanvas.width, bgCanvas.height));
+  if (bgUndo.length > 12) bgUndo.shift();
+  bgRedo = [];
+  updateBgEditorButtons();
+}
+function bgRestoreState(data) {
+  bgCtx.putImageData(data, 0, 0);
+  updateBgEditorButtons();
+  updateBgDownload();
+}
 
 async function onBgFile(file) {
-  hideErr('bg-err');
+  hideErr('bg-err'); hideErr('err-bg');
   $('bg-status').classList.add('hidden'); $('bg-bar').classList.add('hidden');
-  $('bg-dl').classList.add('hidden'); $('bg-copy').classList.add('hidden');
+  $('bg-editor').classList.add('hidden');
   try {
-    const { blob } = await fileToImage(file);
-    bgBlob = blob; bgOutBlob = null;
+    const { img, blob } = await fileToImage(file);
+    bgBlob = blob; bgOutBlob = null; bgBaseImageData = null; bgUndo = []; bgRedo = [];
     $('bg-orig').src = setBlobUrl($('bg-orig'), blob);
-    $('bg-result').classList.add('hidden');
+    prepareBgCanvas(img);
+    bgCtx.clearRect(0, 0, bgCanvas.width, bgCanvas.height);
+    bgCanvas.classList.add('hidden');
     $('pv-bg').classList.remove('hidden');
     $('bg-actions').classList.remove('hidden');
-  } catch (e) { showErr('bg-err', e.message); }
+    $('bg-quality').classList.remove('hidden');
+  } catch (e) { showErr('err-bg', e.message); }
 }
+
+$('bg-quality').addEventListener('click', ev => {
+  const el = ev.target.closest('.opt'); if (!el) return;
+  $$('#bg-quality .opt').forEach(o => o.classList.toggle('active', o === el));
+  bgModel = el.dataset.model;
+});
 
 $('bg-run').onclick = async () => {
   if (!bgBlob) return;
-  $('bg-run').disabled = true; $('bg-dl').classList.add('hidden'); $('bg-copy').classList.add('hidden');
+  $('bg-run').disabled = true; $('bg-copy').classList.add('hidden');
   $('bg-bar').classList.remove('hidden'); $('bg-status').classList.remove('hidden');
-  $('bg-bar-fill').style.width = '3%'; $('bg-status').textContent = 'تحميل نموذج الذكاء الاصطناعي (قد يستغرق لحظات)...';
+  $('bg-bar-fill').style.width = '3%';
+  $('bg-status').textContent = 'تحميل نموذج الذكاء الاصطناعي (أول مرة فقط، قد يستغرق دقيقة)...';
   hideErr('bg-err');
   try {
     const { removeBackground } = await import('/static/vendor/bgremoval/index.mjs');
     const blob = await removeBackground(bgBlob, {
-      model: 'isnet_quint8',
+      model: bgModel,
       output: { format: 'image/png' },
       progress: (key, cur, total) => {
         const pct = total ? Math.max(3, Math.round(6 + 88 * cur / total)) : 6;
         $('bg-bar-fill').style.width = pct + '%';
-        $('bg-status').textContent = 'جاري معالجة الصورة... ' + pct + '%';
+        $('bg-status').textContent = (String(key).startsWith('fetch') ? 'جاري تحميل النموذج... ' : 'جاري معالجة الصورة... ') + pct + '%';
       },
     });
+    $('bg-bar-fill').style.width = '96%';
+    $('bg-status').textContent = 'جاري تنظيف الحواف من الأثر...';
+    await applyBgResult(blob);
     $('bg-bar-fill').style.width = '100%';
-    $('bg-status').textContent = 'اكتملت الإزالة!';
-    bgOutBlob = blob;
-    $('bg-result').src = setBlobUrl($('bg-result'), blob);
-    $('bg-result').classList.remove('hidden');
-    $('bg-dl').href = setBlobUrl($('bg-dl'), blob);
-    $('bg-dl').classList.remove('hidden');
+    $('bg-status').textContent = 'اكتمل! يمكنك الآن التعديل بالفرشاة أو إضافة خلفية.';
     showCopyBtn('bg-copy');
   } catch (e) {
     $('bg-status').textContent = '';
@@ -590,6 +806,126 @@ $('bg-run').onclick = async () => {
   }
 };
 $('bg-copy').onclick = () => copyImage(bgOutBlob);
+
+/* --- Brush editor (erase / restore) --- */
+$('bg-tools').addEventListener('click', ev => {
+  const el = ev.target.closest('.opt'); if (!el) return;
+  $$('#bg-tools .opt').forEach(o => o.classList.toggle('active', o === el));
+  bgTool = el.dataset.tool;
+});
+$('bg-brush').addEventListener('input', () => {
+  bgBrush = parseInt($('bg-brush').value, 10) || 36;
+  $('bg-brush-val').textContent = bgBrush;
+});
+function bgPoint(ev) {
+  const r = bgCanvas.getBoundingClientRect();
+  return { x: (ev.clientX - r.left) * bgDisplayScale, y: (ev.clientY - r.top) * bgDisplayScale };
+}
+function bgStamp(p) {
+  const r = Math.max(2, bgBrush * bgDisplayScale);
+  bgCtx.save();
+  if (bgTool === 'erase') {
+    bgCtx.globalCompositeOperation = 'destination-out';
+    const g = bgCtx.createRadialGradient(p.x, p.y, r * 0.55, p.x, p.y, r);
+    g.addColorStop(0, 'rgba(0,0,0,1)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    bgCtx.fillStyle = g;
+    bgCtx.beginPath(); bgCtx.arc(p.x, p.y, r, 0, Math.PI * 2); bgCtx.fill();
+  } else {
+    bgCtx.beginPath(); bgCtx.arc(p.x, p.y, r, 0, Math.PI * 2); bgCtx.clip();
+    bgCtx.drawImage(bgOriginalCanvas, 0, 0);
+  }
+  bgCtx.restore();
+}
+function bgStroke(a, b) {
+  const dist = Math.hypot(b.x - a.x, b.y - a.y);
+  const steps = Math.max(1, Math.ceil(dist / Math.max(2, bgBrush * 0.25)));
+  for (let i = 1; i <= steps; i++) {
+    bgStamp({ x: a.x + (b.x - a.x) * i / steps, y: a.y + (b.y - a.y) * i / steps });
+  }
+}
+bgCanvas.addEventListener('pointerdown', ev => {
+  if (!bgBaseImageData) return;
+  ev.preventDefault();
+  bgDisplayScale = bgCanvas.width / Math.max(1, bgCanvas.getBoundingClientRect().width);
+  bgCanvas.setPointerCapture(ev.pointerId);
+  pushBgUndo();
+  bgPainting = true;
+  bgLastPt = bgPoint(ev);
+  bgStamp(bgLastPt);
+});
+bgCanvas.addEventListener('pointermove', ev => {
+  if (!bgPainting) return;
+  ev.preventDefault();
+  const p = bgPoint(ev);
+  bgStroke(bgLastPt, p);
+  bgLastPt = p;
+});
+function endBgPaint() {
+  if (!bgPainting) return;
+  bgPainting = false; bgLastPt = null;
+  updateBgDownload();
+}
+bgCanvas.addEventListener('pointerup', endBgPaint);
+bgCanvas.addEventListener('pointercancel', endBgPaint);
+
+$('bg-undo').onclick = () => {
+  if (!bgUndo.length) return;
+  bgRedo.push(bgCtx.getImageData(0, 0, bgCanvas.width, bgCanvas.height));
+  bgRestoreState(bgUndo.pop());
+};
+$('bg-redo').onclick = () => {
+  if (!bgRedo.length) return;
+  bgUndo.push(bgCtx.getImageData(0, 0, bgCanvas.width, bgCanvas.height));
+  bgRestoreState(bgRedo.pop());
+};
+$('bg-reset').onclick = () => { if (bgBaseImageData) bgRestoreState(bgBaseImageData); };
+$('bg-clean').onclick = () => {
+  if (!bgBaseImageData) return;
+  pushBgUndo();
+  const refined = refineMask(bgCtx.getImageData(0, 0, bgCanvas.width, bgCanvas.height));
+  bgCtx.putImageData(refined, 0, 0);
+  updateBgDownload();
+};
+$('bg-new').onclick = () => {
+  bgBlob = null; bgOutBlob = null; bgBaseImageData = null; bgUndo = []; bgRedo = [];
+  $('bg-editor').classList.add('hidden');
+  $('bg-actions').classList.add('hidden');
+  $('bg-quality').classList.add('hidden');
+  $('pv-bg').classList.add('hidden');
+  $('bg-status').classList.add('hidden');
+  $('dz-bg').click();
+};
+
+/* --- Background preview options (transparent / color / custom image) --- */
+function setBgBackdrop(mode) {
+  const frame = $('bg-frame');
+  $('bg-color').classList.toggle('hidden', mode !== 'custom');
+  $('bg-backdrop-file').classList.toggle('hidden', mode !== 'image');
+  if (mode === 'transparent') {
+    frame.style.background = ''; frame.style.backgroundImage = '';
+  } else if (mode === 'custom') {
+    frame.style.background = $('bg-color').value; frame.style.backgroundImage = '';
+  } else if (mode === 'image') {
+    frame.style.background = '#000';
+    if (frame.dataset.bgimg) frame.style.backgroundImage = 'url("' + frame.dataset.bgimg + '")';
+  } else {
+    frame.style.background = mode; frame.style.backgroundImage = '';
+  }
+}
+$('bg-backdrop').addEventListener('click', ev => {
+  const el = ev.target.closest('.opt'); if (!el) return;
+  $$('#bg-backdrop .opt').forEach(o => o.classList.toggle('active', o === el));
+  setBgBackdrop(el.dataset.bg);
+});
+$('bg-color').addEventListener('input', () => setBgBackdrop('custom'));
+$('bg-backdrop-file').addEventListener('change', () => {
+  const f = $('bg-backdrop-file').files[0]; if (!f) return;
+  const frame = $('bg-frame');
+  if (frame.dataset.bgimg) URL.revokeObjectURL(frame.dataset.bgimg);
+  frame.dataset.bgimg = URL.createObjectURL(f);
+  frame.style.backgroundImage = 'url("' + frame.dataset.bgimg + '")';
+});
 
 /* ======================================================================
    Upscale
@@ -875,3 +1211,5 @@ document.addEventListener('paste', ev => {
    ====================================================================== */
 renderRecent();
 showView('home');
+// Wake the free Render instance early so the first "جلب الجودات" is not delayed by cold start.
+fetch('/api/health', { cache: 'no-store' }).catch(() => {});

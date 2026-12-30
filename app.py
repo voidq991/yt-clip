@@ -414,7 +414,7 @@ def _attempt_plan(url: str) -> list[tuple[dict | None, bool, str | None, bool]]:
     pot_arg = [f"web_safari.gvs+{token}"] if token else None
     if local_proxy:
         attempts: list[tuple[dict | None, bool, str | None, bool]] = []
-        clients = ("web_safari", "visionos", "android_vr", "tv", "ios", "mweb")
+        clients = ("web_safari", "visionos", "android_vr", "tv")
         for idx, client in enumerate(clients):
             rotate = idx > 0
             if COOKIES_FILE:
@@ -672,9 +672,18 @@ def api_contact(req: ContactReq):
     return {"ok": True}
 
 
+_info_cache: dict[str, tuple[float, dict]] = {}
+_info_cache_lock = threading.Lock()
+
+
 @app.post("/api/info")
 def api_info(req: InfoReq):
     url = validate_url(req.url)
+    now = time.time()
+    with _info_cache_lock:
+        hit = _info_cache.get(url)
+        if hit and now - hit[0] < 600:
+            return hit[1]
     try:
         info = _extract_with_fallback(url, download=False, opts={"format": "bv*+ba/b"})
     except Exception as exc:
@@ -686,7 +695,7 @@ def api_info(req: InfoReq):
         if first is None:
             raise HTTPException(status_code=400, detail="لم يتم العثور على فيديو في هذا الرابط")
         info = first
-    return {
+    result = {
         "id": info.get("id"),
         "title": info.get("title"),
         "duration": info.get("duration") or 0,
@@ -694,6 +703,12 @@ def api_info(req: InfoReq):
         "webpage_url": info.get("webpage_url"),
         "qualities": _format_catalog(info),
     }
+    with _info_cache_lock:
+        if len(_info_cache) > 60:
+            for k in [k for k, (ts, _) in _info_cache.items() if now - ts > 600][:30]:
+                _info_cache.pop(k, None)
+        _info_cache[url] = (now, result)
+    return result
 
 
 # --------------------------------------------------------------- processing ---
@@ -749,6 +764,12 @@ def run_task(tid: str, url: str, fmt: str, quality: int | None, start: float | N
 
             base = _ydl_base()
             base["outtmpl"] = str(workdir / "%(id)s.%(ext)s")
+            title_box: dict = {}
+
+            def _title_hook(d: dict) -> None:
+                t = (d.get("info_dict") or {}).get("title")
+                if t and not title_box.get("title"):
+                    title_box["title"] = t
 
             if fmt == "mp3":
                 dl_opts = {
@@ -757,7 +778,7 @@ def run_task(tid: str, url: str, fmt: str, quality: int | None, start: float | N
                     "audioformat": "mp3",
                     "audioquality": 320,
                     "postprocessor_args": ["-b:a", "320k", "-ar", "48000"],
-                    "progress_hooks": [_progress_hook(tid, "extracting")],
+                    "progress_hooks": [_progress_hook(tid, "extracting"), _title_hook],
                 }
                 # Some sites (e.g. TikTok) serve the audio-only URL from a problematic CDN.
                 # Fall back to the best video+audio file and extract MP3 from it.
@@ -772,7 +793,7 @@ def run_task(tid: str, url: str, fmt: str, quality: int | None, start: float | N
                 sel = f"bv*[height<={quality}]+ba/b[height<={quality}]/b" if quality else "bv*+ba/b"
                 dl_opts = {
                     "format": sel,
-                    "progress_hooks": [_progress_hook(tid, "downloading")],
+                    "progress_hooks": [_progress_hook(tid, "downloading"), _title_hook],
                 }
 
             use_sections = is_clip and fmt == "mp4"
@@ -798,12 +819,9 @@ def run_task(tid: str, url: str, fmt: str, quality: int | None, start: float | N
             if produced is None:
                 raise RuntimeError("لم يتم إنتاج ملف")
 
-            try:
-                info = _extract_with_fallback(url, download=False, opts={"format": "bv*+ba/b"})
-                title = info.get("title") or produced.stem
-            except Exception as exc:
-                log.warning("task %s: could not fetch title (%s)", tid, exc)
-                title = produced.stem
+            # Title comes from the download's own info_dict (no extra network round-trip,
+            # which on the YouTube Tor tunnel used to add 20-40 seconds to every download).
+            title = title_box.get("title") or produced.stem
             base_name = safe_name(title)
 
             store.update(tid, phase="trimming", progress=max(92.0, float(store.get(tid)["progress"])))

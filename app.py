@@ -15,8 +15,8 @@ import uuid
 from pathlib import Path
 
 import yt_dlp
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.responses import RedirectResponse
 from pydantic import BaseModel
@@ -80,6 +80,47 @@ def favicon():
 @app.get("/api/health")
 def api_health():
     return {"ok": True}
+
+
+# Fast server-side background removal: tiny 4.4MB model baked into the Docker image,
+# ~1s inference, no model download on the user's phone. The PNG is refined/edited in-browser.
+_bg_lock = threading.Lock()
+_bg_session = None
+
+
+@app.post("/api/remove-bg")
+async def api_remove_bg(file: UploadFile = File(...)):
+    global _bg_session
+    from io import BytesIO
+
+    data = await file.read(12 * 1024 * 1024 + 1)
+    if not data:
+        raise HTTPException(status_code=400, detail="الصورة فارغة")
+    if len(data) > 12 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="الصورة كبيرة جداً (الحد 12MB)")
+    try:
+        from PIL import Image
+        from rembg import new_session, remove
+
+        with Image.open(BytesIO(data)) as im:
+            im.load()
+            if max(im.size) > 1600:
+                im.thumbnail((1600, 1600))
+            buf = BytesIO()
+            im.save(buf, format="PNG")
+            src = buf.getvalue()
+        with _bg_lock:
+            if _bg_session is None:
+                log.info("loading fast u2netp background-removal model")
+                _bg_session = new_session("u2netp")
+            session = _bg_session
+        out = remove(src, session=session)
+        return Response(content=out, media_type="image/png", headers={"Cache-Control": "no-store"})
+    except HTTPException:
+        raise
+    except Exception as exc:
+        log.error("remove-bg failed: %s", exc)
+        raise HTTPException(status_code=500, detail="تعذرت إزالة الخلفية على الخادم")
 
 
 def _find_ffmpeg() -> str | None:

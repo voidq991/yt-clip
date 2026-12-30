@@ -2,3 +2,5 @@ fastapi
 uvicorn[standard]
 yt-dlp==2026.12.12
 PySocks
+python-multipart
+rembg[cpu]

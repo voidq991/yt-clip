@@ -239,17 +239,12 @@
         <small>PNG / JPG / WEBP / GIF / HEIC</small>
       </div>
       <div class="err-banner hidden" id="err-bg"></div>
-      <div class="seg hidden" id="bg-quality">
-        <div class="opt active" data-model="isnet_fp16">دقة عالية<small>بدون أثر · موصى به</small></div>
-        <div class="opt" data-model="isnet">أقصى دقة<small>أثقل تحميلاً</small></div>
-        <div class="opt" data-model="isnet_quint8">سريعة<small>للأجهزة الضعيفة</small></div>
-      </div>
       <div class="preview-box hidden" id="pv-bg">
         <div class="pane"><h4>الأصل</h4><div class="img-frame"><img id="bg-orig" alt=""></div></div>
         <div class="pane"><h4>النتيجة (قابلة للتعديل)</h4><div class="img-frame bg-frame" id="bg-frame"><canvas id="bg-canvas" class="hidden"></canvas></div></div>
       </div>
       <div class="actions hidden" id="bg-actions">
-        <button class="btn btn-primary" id="bg-run" type="button">إزالة الخلفية بدقة عالية</button>
+        <button class="btn btn-primary" id="bg-run" type="button">إعادة إزالة الخلفية</button>
       </div>
       <div class="bar hidden" id="bg-bar"><div id="bg-bar-fill"></div></div>
       <div class="status hidden" id="bg-status"></div>
@@ -288,7 +283,7 @@
           <button class="btn btn-ghost" id="bg-new" type="button">صورة جديدة</button>
         </div>
       </div>
-      <p class="hint">المعالجة محلية في متصفحك ولا تُرفع صورك لأي خادم. عند أول استخدام يُحمّل نموذج الذكاء الاصطناعي (ينخفض التحميل في المرات التالية بفضل التخزين المؤقت).</p>
+      <p class="hint">تُعالج الصورة فور اختيارها على الخادم بنموذج خفيف وسريع (بدون تحميل أي ملفات كبيرة على هاتفك)، ثم تنظيف الحواف والتعديل يتمّان مباشرة في متصفحك. لا تُحفظ صورك.</p>
     </div>
   </section>
 

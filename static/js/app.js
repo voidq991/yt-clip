@@ -611,7 +611,7 @@ let bgOutBlob = null;
 let bgOriginalCanvas = null;
 let bgBaseImageData = null;
 let bgUndo = [], bgRedo = [];
-let bgTool = 'erase', bgBrush = 36, bgModel = 'isnet_fp16';
+let bgTool = 'erase', bgBrush = 36, bgFileName = 'image.png', bgTimer = null;
 let bgPainting = false, bgLastPt = null, bgDisplayScale = 1;
 
 const bgCanvas = $('bg-canvas');
@@ -763,48 +763,51 @@ async function onBgFile(file) {
     bgCanvas.classList.add('hidden');
     $('pv-bg').classList.remove('hidden');
     $('bg-actions').classList.remove('hidden');
-    $('bg-quality').classList.remove('hidden');
+    bgFileName = file.name || 'image.png';
+    runBgRemoval();
   } catch (e) { showErr('err-bg', e.message); }
 }
 
-$('bg-quality').addEventListener('click', ev => {
-  const el = ev.target.closest('.opt'); if (!el) return;
-  $$('#bg-quality .opt').forEach(o => o.classList.toggle('active', o === el));
-  bgModel = el.dataset.model;
-});
-
-$('bg-run').onclick = async () => {
+async function runBgRemoval() {
   if (!bgBlob) return;
   $('bg-run').disabled = true; $('bg-copy').classList.add('hidden');
   $('bg-bar').classList.remove('hidden'); $('bg-status').classList.remove('hidden');
-  $('bg-bar-fill').style.width = '3%';
-  $('bg-status').textContent = 'تحميل نموذج الذكاء الاصطناعي (أول مرة فقط، قد يستغرق دقيقة)...';
+  $('bg-bar-fill').style.width = '12%';
   hideErr('bg-err');
+  const t0 = Date.now();
+  const tick = () => {
+    const s = ((Date.now() - t0) / 1000).toFixed(1);
+    $('bg-status').textContent = 'جاري إزالة الخلفية وتنظيف الحواف... ' + s + 's';
+    $('bg-bar-fill').style.width = Math.min(88, 12 + (Date.now() - t0) / 120) + '%';
+  };
+  tick(); bgTimer = setInterval(tick, 200);
   try {
-    const { removeBackground } = await import('/static/vendor/bgremoval/index.mjs');
-    const blob = await removeBackground(bgBlob, {
-      model: bgModel,
-      output: { format: 'image/png' },
-      progress: (key, cur, total) => {
-        const pct = total ? Math.max(3, Math.round(6 + 88 * cur / total)) : 6;
-        $('bg-bar-fill').style.width = pct + '%';
-        $('bg-status').textContent = (String(key).startsWith('fetch') ? 'جاري تحميل النموذج... ' : 'جاري معالجة الصورة... ') + pct + '%';
-      },
-    });
-    $('bg-bar-fill').style.width = '96%';
+    const fd = new FormData();
+    fd.append('file', bgBlob, bgFileName);
+    const resp = await fetch('/api/remove-bg', { method: 'POST', body: fd });
+    let blob;
+    if (!resp.ok) {
+      let detail = '';
+      try { detail = (await resp.json()).detail || ''; } catch (e) {}
+      throw new Error(detail || 'تعذرت إزالة الخلفية على الخادم');
+    }
+    blob = await resp.blob();
+    $('bg-bar-fill').style.width = '95%';
     $('bg-status').textContent = 'جاري تنظيف الحواف من الأثر...';
     await applyBgResult(blob);
     $('bg-bar-fill').style.width = '100%';
-    $('bg-status').textContent = 'اكتمل! يمكنك الآن التعديل بالفرشاة أو إضافة خلفية.';
+    $('bg-status').textContent = 'اكتملت في ' + ((Date.now() - t0) / 1000).toFixed(1) + ' ثانية! يمكنك التعديل بالفرشاة أو إضافة خلفية.';
     showCopyBtn('bg-copy');
   } catch (e) {
     $('bg-status').textContent = '';
     showErr('bg-err', 'تعذرت عملية إزالة الخلفية: ' + (e.message || e));
   } finally {
+    clearInterval(bgTimer); bgTimer = null;
     $('bg-run').disabled = false;
     $('bg-bar').classList.add('hidden');
   }
-};
+}
+$('bg-run').onclick = runBgRemoval;
 $('bg-copy').onclick = () => copyImage(bgOutBlob);
 
 /* --- Brush editor (erase / restore) --- */
@@ -891,7 +894,6 @@ $('bg-new').onclick = () => {
   bgBlob = null; bgOutBlob = null; bgBaseImageData = null; bgUndo = []; bgRedo = [];
   $('bg-editor').classList.add('hidden');
   $('bg-actions').classList.add('hidden');
-  $('bg-quality').classList.add('hidden');
   $('pv-bg').classList.add('hidden');
   $('bg-status').classList.add('hidden');
   $('dz-bg').click();

@@ -82,39 +82,66 @@ def api_health():
     return {"ok": True}
 
 
-# Fast server-side background removal: tiny 4.4MB model baked into the Docker image,
-# ~1s inference, no model download on the user's phone. The PNG is refined/edited in-browser.
+# Fast server-side background removal: tiny 4.4MB u2netp ONNX baked into the Docker image.
+# Only onnxruntime + Pillow + numpy (no rembg/opencv/scipy) so it stays light on Render Free.
+# Runs in FastAPI's threadpool so the event loop / healthcheck is never blocked.
 _bg_lock = threading.Lock()
 _bg_session = None
 
 
-@app.post("/api/remove-bg")
-async def api_remove_bg(file: UploadFile = File(...)):
+def _get_bg_session():
     global _bg_session
-    from io import BytesIO
+    with _bg_lock:
+        if _bg_session is None:
+            import onnxruntime as ort
+            opts = ort.SessionOptions()
+            opts.intra_op_num_threads = 1
+            opts.inter_op_num_threads = 1
+            model_path = BASE_DIR / "models" / "u2netp.onnx"
+            if not model_path.is_file():
+                raise RuntimeError("background-removal model missing")
+            log.info("loading u2netp onnx model")
+            _bg_session = ort.InferenceSession(
+                str(model_path), sess_options=opts, providers=["CPUExecutionProvider"]
+            )
+        return _bg_session
 
-    data = await file.read(12 * 1024 * 1024 + 1)
+
+def _remove_bg_sync(data: bytes) -> bytes:
+    from io import BytesIO
+    import numpy as np
+    from PIL import Image
+
+    with Image.open(BytesIO(data)) as im:
+        im.load()
+        if max(im.size) > 1600:
+            im.thumbnail((1600, 1600))
+        orig = im.convert("RGBA")
+        rgb = orig.convert("RGB").resize((320, 320), Image.Resampling.LANCZOS)
+        arr = np.asarray(rgb, dtype=np.float32) / 255.0
+        mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+        std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+        inp = ((arr - mean) / std).transpose(2, 0, 1)[None]
+        sess = _get_bg_session()
+        pred = sess.run(None, {sess.get_inputs()[0].name: inp})[0][0, 0]
+        pred = (pred - float(pred.min())) / (float(pred.max()) - float(pred.min()) + 1e-8)
+        mask = Image.fromarray((np.clip(pred, 0, 1) * 255).astype("uint8"), mode="L")
+        mask = mask.resize(orig.size, Image.Resampling.LANCZOS)
+        orig.putalpha(mask)
+        buf = BytesIO()
+        orig.save(buf, format="PNG")
+        return buf.getvalue()
+
+
+@app.post("/api/remove-bg")
+def api_remove_bg(file: UploadFile = File(...)):
+    data = file.file.read(12 * 1024 * 1024 + 1)
     if not data:
         raise HTTPException(status_code=400, detail="الصورة فارغة")
     if len(data) > 12 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="الصورة كبيرة جداً (الحد 12MB)")
     try:
-        from PIL import Image
-        from rembg import new_session, remove
-
-        with Image.open(BytesIO(data)) as im:
-            im.load()
-            if max(im.size) > 1600:
-                im.thumbnail((1600, 1600))
-            buf = BytesIO()
-            im.save(buf, format="PNG")
-            src = buf.getvalue()
-        with _bg_lock:
-            if _bg_session is None:
-                log.info("loading fast u2netp background-removal model")
-                _bg_session = new_session("u2netp")
-            session = _bg_session
-        out = remove(src, session=session)
+        out = _remove_bg_sync(data)
         return Response(content=out, media_type="image/png", headers={"Cache-Control": "no-store"})
     except HTTPException:
         raise

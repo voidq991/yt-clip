@@ -402,6 +402,7 @@ async function startProcess(isClip) {
     quality: qstate.fmt === 'mp4' ? qstate.quality : null,
     start, end,
   };
+  lastProcessBody = body;
   $('dl-full').disabled = true; $('dl-clip').disabled = true;
   $('progress-panel').classList.remove('hidden');
   $('status').classList.remove('hidden');
@@ -428,6 +429,8 @@ async function startProcess(isClip) {
 $('dl-full').onclick = () => startProcess(false);
 $('dl-clip').onclick = () => startProcess(true);
 
+let lastProcessBody = null;
+
 // Direct one-click download: skips the /api/info round-trip (saves ~20s on YouTube)
 $('go-fast').onclick = async () => {
   const url = $('url').value.trim();
@@ -442,10 +445,12 @@ $('go-fast').onclick = async () => {
   $('status').textContent = 'جاري التجهيز بأفضل جودة...';
   $('bar-fill').style.width = '0%';
   islandProgress('جاري التحميل السريع...', 0);
+  const body = { url, format: 'mp4', quality: null, start: null, end: null };
+  lastProcessBody = body;
   try {
     const r = await fetch('/api/process', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url, format: 'mp4', quality: null, start: null, end: null }),
+      body: JSON.stringify(body),
     });
     let j;
     try { j = await r.json(); } catch (e) { j = {}; }
@@ -500,6 +505,30 @@ async function poll(tid) {
     await new Promise(res => setTimeout(res, 900));
   }
 }
+
+// If the server restarted or the file expired, recreate it automatically instead of a dead link.
+$('download').addEventListener('click', async ev => {
+  ev.preventDefault();
+  const href = $('download').getAttribute('href');
+  if (!href || href === '#') return;
+  try {
+    const r = await fetch(href, { method: 'HEAD', cache: 'no-store' });
+    if (r.ok) { window.location.assign(href); return; }
+  } catch (e) { toast('تعذر الاتصال بالخادم'); return; }
+  if (!lastProcessBody) { showErr('err', 'الملف لم يعد متاحاً، أعد التحميل'); return; }
+  toast('الملف انتهى على الخادم، جاري تجهيزه من جديد...');
+  $('v-done').classList.add('hidden');
+  $('progress-panel').classList.remove('hidden');
+  try {
+    const r = await fetch('/api/process', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(lastProcessBody),
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(errText(j, 'تعذر إعادة التجهيز'));
+    await poll(j.task_id);
+  } catch (e) { showErr('err', e.message || 'تعذر إعادة التجهيز'); islandHide(); }
+});
 
 $('again').onclick = () => {
   $('v-done').classList.add('hidden');

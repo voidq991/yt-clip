@@ -596,10 +596,43 @@ def safe_name(title: str, max_len: int = 80) -> str:
 
 # ------------------------------------------------------------------- tasks ---
 
+TASKS_FILE = DATA_DIR / "tasks.json"
+
+
 class TaskStore:
     def __init__(self) -> None:
         self._tasks: dict[str, dict] = {}
         self._lock = threading.Lock()
+
+    def _save(self) -> None:
+        try:
+            tmp = TASKS_FILE.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self._tasks, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, TASKS_FILE)
+        except Exception as exc:
+            log.warning("could not persist tasks: %s", exc)
+
+    def load(self) -> None:
+        if not TASKS_FILE.exists():
+            return
+        try:
+            raw = json.loads(TASKS_FILE.read_text(encoding="utf-8"))
+        except Exception as exc:
+            log.warning("could not load tasks: %s", exc)
+            return
+        now = time.time()
+        with self._lock:
+            for tid, task in raw.items():
+                if not isinstance(task, dict) or not re.fullmatch(r"[0-9a-f]{12}", tid):
+                    continue
+                if now - task.get("_updated", 0) > TASK_TTL_SECONDS:
+                    continue
+                # Only completed tasks with an intact file survive a restart.
+                if task.get("status") == "ready" and task.get("filename"):
+                    if (DOWNLOAD_DIR / tid / task["filename"]).is_file():
+                        self._tasks[tid] = task
+            self._save()
+        log.info("restored %d ready task(s) from disk", len(self._tasks))
 
     def create(self) -> str:
         tid = uuid.uuid4().hex[:12]
@@ -610,6 +643,7 @@ class TaskStore:
                 "progress": 0.0, "error": None, "filename": None,
                 "_created": now, "_updated": now,
             }
+            self._save()
         return tid
 
     def get(self, tid: str) -> dict | None:
@@ -622,6 +656,7 @@ class TaskStore:
             if tid in self._tasks:
                 self._tasks[tid].update(kwargs)
                 self._tasks[tid]["_updated"] = time.time()
+                self._save()
 
     def cleanup(self, ttl: float = TASK_TTL_SECONDS) -> None:
         now = time.time()
@@ -632,6 +667,7 @@ class TaskStore:
                     expired.append(tid)
             for tid in expired:
                 self._tasks.pop(tid, None)
+            self._save()
         for tid in expired:
             shutil.rmtree(DOWNLOAD_DIR / tid, ignore_errors=True)
             log.info("task %s expired and removed", tid)
@@ -644,13 +680,16 @@ class TaskStore:
 
 
 store = TaskStore()
+store.load()
 
 
 def _cleanup_stale_downloads() -> None:
-    # In-memory tasks do not survive a restart, so old folders are always leftovers.
+    # Keep files belonging to restored ready tasks; delete all other leftovers.
+    keep = set(store._tasks)
     for child in DOWNLOAD_DIR.iterdir():
         if child.is_dir():
-            shutil.rmtree(child, ignore_errors=True)
+            if child.name not in keep:
+                shutil.rmtree(child, ignore_errors=True)
         else:
             child.unlink(missing_ok=True)
 

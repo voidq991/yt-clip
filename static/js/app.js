@@ -640,7 +640,9 @@ let bgOutBlob = null;
 let bgOriginalCanvas = null;
 let bgBaseImageData = null;
 let bgUndo = [], bgRedo = [];
-let bgTool = 'erase', bgBrush = 36, bgFileName = 'image.png', bgTimer = null;
+let bgTool = 'erase', bgBrush = 36, bgTimer = null;
+let bgOrt = null, bgSession = null;
+const BG_NET_SIZE = 320;
 let bgPainting = false, bgLastPt = null, bgDisplayScale = 1;
 
 const bgCanvas = $('bg-canvas');
@@ -792,38 +794,81 @@ async function onBgFile(file) {
     bgCanvas.classList.add('hidden');
     $('pv-bg').classList.remove('hidden');
     $('bg-actions').classList.remove('hidden');
-    bgFileName = file.name || 'image.png';
     runBgRemoval();
   } catch (e) { showErr('err-bg', e.message); }
 }
 
+async function getBgSession() {
+  if (bgSession) return bgSession;
+  bgOrt = await import('/static/vendor/onnxruntime-web/ort.min.mjs');
+  bgOrt.env.wasm.numThreads = 1;
+  bgOrt.env.wasm.wasmPaths = {
+    mjs: '/static/vendor/onnxruntime-web/ort-wasm-simd-threaded.mjs',
+    wasm: '/static/vendor/onnxruntime-web/ort-wasm-simd-threaded.wasm',
+  };
+  bgSession = await bgOrt.InferenceSession.create('/static/vendor/bgremoval/u2netp.onnx');
+  return bgSession;
+}
+
 async function runBgRemoval() {
-  if (!bgBlob) return;
+  if (!bgBlob || !bgOriginalCanvas) return;
   $('bg-run').disabled = true; $('bg-copy').classList.add('hidden');
   $('bg-bar').classList.remove('hidden'); $('bg-status').classList.remove('hidden');
-  $('bg-bar-fill').style.width = '12%';
+  $('bg-bar-fill').style.width = '8%';
   hideErr('bg-err');
   const t0 = Date.now();
+  let stage = 'جاري تحميل نموذج إزالة الخلفية الصغير (4.4MB، أول مرة فقط)...';
   const tick = () => {
-    const s = ((Date.now() - t0) / 1000).toFixed(1);
-    $('bg-status').textContent = 'جاري إزالة الخلفية وتنظيف الحواف... ' + s + 's';
-    $('bg-bar-fill').style.width = Math.min(88, 12 + (Date.now() - t0) / 120) + '%';
+    $('bg-status').textContent = stage + ' ' + ((Date.now() - t0) / 1000).toFixed(1) + 's';
+    $('bg-bar-fill').style.width = Math.min(90, 8 + (Date.now() - t0) / 160) + '%';
   };
   tick(); bgTimer = setInterval(tick, 200);
   try {
-    const fd = new FormData();
-    fd.append('file', bgBlob, bgFileName);
-    const resp = await fetch('/api/remove-bg', { method: 'POST', body: fd });
-    let blob;
-    if (!resp.ok) {
-      let detail = '';
-      try { detail = (await resp.json()).detail || ''; } catch (e) {}
-      throw new Error(detail || 'تعذرت إزالة الخلفية على الخادم');
+    const sess = await getBgSession();
+    stage = 'جاري إزالة الخلفية...';
+    $('bg-bar-fill').style.width = '65%';
+    const side = BG_NET_SIZE, n = side * side;
+    const nc = document.createElement('canvas'); nc.width = side; nc.height = side;
+    const nx = nc.getContext('2d', { willReadFrequently: true });
+    nx.drawImage(bgOriginalCanvas, 0, 0, side, side);
+    const px = nx.getImageData(0, 0, side, side).data;
+    const input = new Float32Array(3 * n);
+    const mean = [0.485, 0.456, 0.406], std = [0.229, 0.224, 0.225];
+    for (let i = 0; i < n; i++) {
+      for (let c = 0; c < 3; c++) input[c * n + i] = (px[i * 4 + c] / 255 - mean[c]) / std[c];
     }
-    blob = await resp.blob();
-    $('bg-bar-fill').style.width = '95%';
-    $('bg-status').textContent = 'جاري تنظيف الحواف من الأثر...';
-    await applyBgResult(blob);
+    const out = await sess.run({
+      [sess.inputNames[0]]: new bgOrt.Tensor('float32', input, [1, 3, side, side]),
+    });
+    const pred = out[sess.outputNames[0]].data;
+    let mn = Infinity, mx = -Infinity;
+    for (let i = 0; i < pred.length; i++) {
+      const v = pred[i]; if (v < mn) mn = v; if (v > mx) mx = v;
+    }
+    const span = (mx - mn) || 1;
+    const mc = document.createElement('canvas'); mc.width = side; mc.height = side;
+    const mx2 = mc.getContext('2d');
+    const md = mx2.createImageData(side, side);
+    for (let i = 0; i < n; i++) {
+      md.data[i * 4 + 3] = Math.round(Math.max(0, Math.min(1, (pred[i] - mn) / span)) * 255);
+    }
+    mx2.putImageData(md, 0, 0);
+    const cw = bgCanvas.width, ch = bgCanvas.height;
+    bgCtx.clearRect(0, 0, cw, ch);
+    bgCtx.drawImage(bgOriginalCanvas, 0, 0);
+    bgCtx.globalCompositeOperation = 'destination-in';
+    bgCtx.drawImage(mc, 0, 0, cw, ch);
+    bgCtx.globalCompositeOperation = 'source-over';
+    stage = 'جاري تنظيف الحواف من الأثر...';
+    $('bg-bar-fill').style.width = '88%';
+    const refined = refineMask(bgCtx.getImageData(0, 0, cw, ch));
+    bgCtx.putImageData(refined, 0, 0);
+    bgBaseImageData = bgCtx.getImageData(0, 0, cw, ch);
+    bgUndo = []; bgRedo = [];
+    updateBgEditorButtons();
+    bgCanvas.classList.remove('hidden');
+    $('bg-editor').classList.remove('hidden');
+    await updateBgDownload();
     $('bg-bar-fill').style.width = '100%';
     $('bg-status').textContent = 'اكتملت في ' + ((Date.now() - t0) / 1000).toFixed(1) + ' ثانية! يمكنك التعديل بالفرشاة أو إضافة خلفية.';
     showCopyBtn('bg-copy');
